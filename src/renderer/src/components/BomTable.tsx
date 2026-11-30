@@ -1,5 +1,6 @@
-import { memo, Fragment } from 'react'
+import { memo, useMemo, Fragment } from 'react'
 import { useStore } from '../store'
+import { useVirtualRows } from '../hooks/useVirtualRows'
 import { escapeHtml } from '@shared/query'
 import type { MaterialRow } from '@shared/types'
 import { sanitizeAttachmentHtml } from '../sanitize'
@@ -31,6 +32,24 @@ export const BomTable = memo(function BomTable() {
   // 行展开状态持久化到 store：切换 tab 后仍能保留展开行与按钮点击事件
   const expandedKeys = useStore(s => s.bomExpandedKeys)
   const toggle = useStore(s => s.toggleBomExpanded)
+
+  // 1.0.79 行虚拟化：平坦条目 = 数据行 +（展开时）详情行（展开键沿用原数组的数字下标）
+  const flatItems = useMemo(() => {
+    const out: { type: 'data' | 'expand'; row: MaterialRow; index: number; key: number | string }[] = []
+    bomFiltered.forEach((row, index) => {
+      out.push({ type: 'data', row, index, key: index })
+      if (expandedKeys.has(index)) out.push({ type: 'expand', row, index, key: `${index}-expand` })
+    })
+    return out
+  }, [bomFiltered, expandedKeys])
+  const { parentRef, virtualizer } = useVirtualRows({
+    items: flatItems,
+    getKey: (item) => item.key,
+    estimateSize: (item) => item.type === 'expand' ? 132 : 36,
+  })
+  const virtualItems = virtualizer.getVirtualItems()
+  const padTop = virtualItems.length ? virtualItems[0].start : 0
+  const padBottom = virtualItems.length ? virtualizer.getTotalSize() - virtualItems[virtualItems.length - 1].end : 0
 
   // 1.0.75：查过 BOM 但 0 条 → NO DATA；从未查询 → 保留 PLM 引导语
   if (!bomData.length) return bomQueried
@@ -85,7 +104,7 @@ export const BomTable = memo(function BomTable() {
           <Button type="default" size="small" onClick={exportCSV}>{t('exportCsv')}</Button>
         </div>
       </div>
-      <div className="table-wrap">
+      <div className="table-wrap" ref={parentRef}>
         <table className="mq bom">
           <thead>
             <tr>
@@ -102,19 +121,44 @@ export const BomTable = memo(function BomTable() {
             </tr>
           </thead>
           <tbody>
-            {bomFiltered.map((r: MaterialRow, i: number) => {
-              const key = i
-              const expanded = expandedKeys.has(key)
+            {padTop > 0 && <tr aria-hidden="true" style={{ height: padTop }}><td colSpan={10} style={{ padding: 0, border: 0 }} /></tr>}
+            {virtualItems.map((vi) => {
+              const item = flatItems[vi.index]
+              const r = item.row
+              const key = item.index
+              const expanded = item.type === 'expand'
+              if (expanded) return (
+                <tr key={vi.key} ref={virtualizer.measureElement} data-index={vi.index} className="mq-expand">
+                  <td colSpan={10}>
+                    <div className="mq-expand-inner">
+                      <div className="mq-expand-line"><strong>{t('asmDesc')}</strong>{v(r.ASSEMBLY_ITEM_DESC)}</div>
+                      <div className="mq-expand-line"><strong>{t('bomClass')}</strong>{v(r.BOM_CLASS)}&emsp;<strong>{t('remarks')}</strong>{v(r.COMPONENT_REMARKS)}</div>
+                      <div className="mq-expand-line">
+                        <strong>{t('rndStock')}</strong>{v(r.DEVELOPMENT_SUB)}&emsp;
+                        <strong>{t('trackStock')}</strong>{v(r.TRACK_SUB)}&emsp;
+                        <strong>{t('prodOrder')}</strong>{v(r.PRODUCT_ORDER_SUB)}&emsp;
+                        <strong>{t('rectifyOrder')}</strong>{v(r.UPDATE_ORDER_SUB)}&emsp;
+                        <strong>{t('pickQty')}</strong>{v(r.SHIP_LOT_QTY)}
+                      </div>
+                      <div className="mq-expand-actions">
+                        <Button type="primary" size="small" icon={<Icon name="Tree" size={14} />} onClick={(e) => { e.stopPropagation(); searchBom(String(r.COMPONENT_ITEM ?? '')) }}>{t('viewBomComp')}</Button>
+                        <Button type="primary" size="small" icon={<Icon name="File" size={14} />} onClick={(e) => { e.stopPropagation(); searchFile(String(r.COMPONENT_ITEM ?? '')) }}>{t('viewFileComp')}</Button>
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+              )
               return (
-                <Fragment key={key}>
-                  {/* 点击只展开/收起本地详情，不发起查询、不切换 tab（对齐用户脚本 bomTog） */}
+                <Fragment key={vi.key}>
                   <tr
+                    ref={virtualizer.measureElement}
+                    data-index={vi.index}
                     className="data-row"
                     data-cursor="pointer"
                     onClick={() => toggle(key)}
                     onKeyDown={(e) => rowActivateOnKey(e, () => toggle(key))}
                     tabIndex={0}
-                    aria-expanded={expanded}
+                    aria-expanded={expandedKeys.has(key)}
                   >
                     <td>{v(r.BOM_LEVEL)}</td>
                     <td className="td-item">{v(r.COMPONENT_ITEM)}</td>
@@ -140,46 +184,10 @@ export const BomTable = memo(function BomTable() {
                         : '—'}
                     </td>
                   </tr>
-                  {expanded && (
-                    <tr className="mq-expand">
-                      <td colSpan={10}>
-                        <div className="mq-expand-inner">
-                          <div className="mq-expand-line"><strong>{t('asmDesc')}</strong>{v(r.ASSEMBLY_ITEM_DESC)}</div>
-                          <div className="mq-expand-line"><strong>{t('bomClass')}</strong>{v(r.BOM_CLASS)}&emsp;<strong>{t('remarks')}</strong>{v(r.COMPONENT_REMARKS)}</div>
-                          <div className="mq-expand-line">
-                            <strong>{t('rndStock')}</strong>{v(r.DEVELOPMENT_SUB)}&emsp;
-                            <strong>{t('trackStock')}</strong>{v(r.TRACK_SUB)}&emsp;
-                            <strong>{t('prodOrder')}</strong>{v(r.PRODUCT_ORDER_SUB)}&emsp;
-                            <strong>{t('rectifyOrder')}</strong>{v(r.UPDATE_ORDER_SUB)}&emsp;
-                            <strong>{t('pickQty')}</strong>{v(r.SHIP_LOT_QTY)}
-                          </div>
-                          <div className="mq-expand-actions">
-                            {/* 原为 🌳 / 📎 emoji + 原生 button，改为库 <Button> + 库 <Icon>，
-                                与 MaterialTable 行展开区的两个按钮同规格同图标 */}
-                            <Button
-                              type="primary"
-                              size="small"
-                              icon={<Icon name="Tree" size={14} />}
-                              onClick={(e) => { e.stopPropagation(); searchBom(String(r.COMPONENT_ITEM ?? '')) }}
-                            >
-                              {t('viewBomComp')}
-                            </Button>
-                            <Button
-                              type="primary"
-                              size="small"
-                              icon={<Icon name="File" size={14} />}
-                              onClick={(e) => { e.stopPropagation(); searchFile(String(r.COMPONENT_ITEM ?? '')) }}
-                            >
-                              {t('viewFileComp')}
-                            </Button>
-                          </div>
-                        </div>
-                      </td>
-                    </tr>
-                  )}
                 </Fragment>
               )
             })}
+            {padBottom > 0 && <tr aria-hidden="true" style={{ height: padBottom }}><td colSpan={10} style={{ padding: 0, border: 0 }} /></tr>}
           </tbody>
         </table>
       </div>

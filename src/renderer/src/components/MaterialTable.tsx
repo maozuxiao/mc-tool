@@ -1,6 +1,7 @@
-import { memo, useRef, Fragment } from 'react'
+import { memo, useRef, useMemo, Fragment } from 'react'
 import { useStore } from '../store'
 import { useColResize } from '../hooks/useColResize'
+import { useVirtualRows } from '../hooks/useVirtualRows'
 import { escapeHtml } from '@shared/query'
 import type { MaterialRow } from '@shared/types'
 import { rowActivateOnKey } from '../a11y'
@@ -65,6 +66,25 @@ export const MaterialTable = memo(function MaterialTable() {
 
   const tableRef = useRef<HTMLTableElement>(null)
   useColResize(tableRef, { storageKey: 'mc_mat_cols' })
+
+  // 1.0.79 行虚拟化：平坦条目 = 数据行 +（展开时）详情行，保持原生 table 结构。
+  const flatItems = useMemo(() => {
+    const out: { type: 'data' | 'expand'; row: MaterialRow; index: number; key: string }[] = []
+    matFiltered.forEach((row, index) => {
+      const rowKey = `${String(row.ITEM_NUMBER ?? index)}-${index}`
+      out.push({ type: 'data', row, index, key: rowKey })
+      if (expandedKeys.has(rowKey)) out.push({ type: 'expand', row, index, key: `${rowKey}-expand` })
+    })
+    return out
+  }, [matFiltered, expandedKeys])
+  const { parentRef, virtualizer } = useVirtualRows({
+    items: flatItems,
+    getKey: (item) => item.key,
+    estimateSize: (item) => item.type === 'expand' ? 132 : 36,
+  })
+  const virtualItems = virtualizer.getVirtualItems()
+  const padTop = virtualItems.length ? virtualItems[0].start : 0
+  const padBottom = virtualItems.length ? virtualizer.getTotalSize() - virtualItems[virtualItems.length - 1].end : 0
 
   // 1.0.75：查过但 0 条 → NO DATA 空状态；从未查询 → 保留原来的引导语
   if (!matData.length) return matQueried
@@ -164,7 +184,7 @@ export const MaterialTable = memo(function MaterialTable() {
           <Button type="default" size="small" onClick={exportCSV}>{t('exportCsv')}</Button>
         </div>
       </div>
-      <div className="table-wrap">
+      <div className="table-wrap" ref={parentRef}>
         <table className="mq" ref={tableRef}>
           <thead>
             <tr>
@@ -185,20 +205,58 @@ export const MaterialTable = memo(function MaterialTable() {
             </tr>
           </thead>
           <tbody>
-            {matFiltered.map((r: MaterialRow, i: number) => {
-              // 料号可能重复，必须保证 key 唯一，否则 React diff 错乱会导致序号/行数异常
-              const rowKey = `${String(r.ITEM_NUMBER ?? i)}-${i}`
-              const expanded = expandedKeys.has(rowKey)
+            {/* 上下撑高行：让原生 table 的滚动高度等于虚拟总高度 */}
+            {padTop > 0 && <tr aria-hidden="true" style={{ height: padTop }}><td colSpan={cols.length} style={{ padding: 0, border: 0 }} /></tr>}
+            {virtualItems.map((vi) => {
+              const item = flatItems[vi.index]
+              const r = item.row
+              const i = item.index
+              const rowKey = item.key
+              const expanded = item.type === 'expand'
               const itemNo = String(r.ITEM_NUMBER ?? '')
+              if (expanded) return (
+                <tr
+                  key={vi.key}
+                  ref={virtualizer.measureElement}
+                  data-index={vi.index}
+                  className="mq-expand"
+                >
+                  <td colSpan={cols.length}>
+                    <div className="mq-expand-inner">
+                      <div className="mq-expand-line">
+                        <strong>{t('fullDesc')}</strong>
+                        {escapeHtml(descState.visible ? (descState.map[String(r.ITEM_DESC ?? '')] || String(r.ITEM_DESC ?? '')) : String(r.ITEM_DESC ?? ''))}
+                        {descState.visible && descState.map[String(r.ITEM_DESC ?? '')] && (
+                          <span className="mq-desc-origin">（{escapeHtml(String(r.ITEM_DESC ?? ''))}）</span>
+                        )}
+                      </div>
+                      <div className="mq-expand-line">
+                        <strong>{t('itemNo')}</strong>{escapeHtml(itemNo)}&emsp;
+                        <strong>{t('k3')}</strong>{escapeHtml(String(r.K3_CODE ?? '—'))}&emsp;
+                        <strong>{t('devSub')}</strong>{formatQty(r.DEV_SUB_QTY)}&emsp;
+                        <strong>{t('trackSub')}</strong>{formatQty(r.TRACK_SUB_QTY)}&emsp;
+                        <strong>{t('prodOrder')}</strong>{formatQty(r.PROD_ORDER)}&emsp;
+                        <strong>{t('rectifyOrder')}</strong>{formatQty(r.REWORK_ORDER)}
+                      </div>
+                      <div className="mq-expand-actions">
+                        <Button type="primary" size="small" icon={<Icon name="Tree" size={14} />} onClick={(e) => { e.stopPropagation(); viewBomFor(itemNo) }}>{t('viewBomThis')}</Button>
+                        <Button type="primary" size="small" icon={<Icon name="File" size={14} />} onClick={(e) => { e.stopPropagation(); viewFileFor(itemNo) }}>{t('viewFileThis')}</Button>
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+              )
               return (
-                <Fragment key={rowKey}>
+                <Fragment key={vi.key}>
                   <tr
+                    ref={virtualizer.measureElement}
+                    data-index={vi.index}
                     className="data-row"
                     data-cursor="pointer"
                     onClick={() => toggleExpand(rowKey)}
                     onKeyDown={(e) => rowActivateOnKey(e, () => toggleExpand(rowKey))}
                     tabIndex={0}
-                    aria-expanded={expanded}
+                    aria-expanded={expandedKeys.has(rowKey)}
                   >
                     {cols.map(c => {
                       if (c.k === '#') return <td key="#" className="td-num">{i + 1}</td>
@@ -233,59 +291,10 @@ export const MaterialTable = memo(function MaterialTable() {
                       return <td key={c.k}>{escapeHtml(String(r[c.k] ?? ''))}</td>
                     })}
                   </tr>
-                  {expanded && (
-                    <tr className="mq-expand">
-                      <td colSpan={cols.length}>
-                        {/* 展开区结构对齐 BomTable（.mq-expand-inner + .mq-expand-line）：
-                            原先这里是「裸文本 + <br> + &emsp;」拼出来的，
-                            .mq-expand-inner 的 12px 16px 内边距和 1.9 行高全都没吃到，
-                            于是文字贴着单元格边、行距偏挤，「完整描述」与下面两个按钮
-                            之间也只隔着一次 <br>，整体比 BOM 页窄一截。
-                            改成块级行之后，两页的内边距 / 行距 / 按钮上边距
-                            （.mq-expand-actions 的 10px）完全一致。
-                            内容分组保持原样，仍是「完整描述」和「料号等字段」两行。 */}
-                        <div className="mq-expand-inner">
-                          <div className="mq-expand-line">
-                            <strong>{t('fullDesc')}</strong>
-                            {escapeHtml(descState.visible ? (descState.map[String(r.ITEM_DESC ?? '')] || String(r.ITEM_DESC ?? '')) : String(r.ITEM_DESC ?? ''))}
-                            {/* 译文后面附中文原文（淡色小字），便于核对；未翻译 / 显原文态不渲染 */}
-                            {descState.visible && descState.map[String(r.ITEM_DESC ?? '')] && (
-                              <span className="mq-desc-origin">（{escapeHtml(String(r.ITEM_DESC ?? ''))}）</span>
-                            )}
-                          </div>
-                          <div className="mq-expand-line">
-                            <strong>{t('itemNo')}</strong>{escapeHtml(itemNo)}&emsp;
-                            <strong>{t('k3')}</strong>{escapeHtml(String(r.K3_CODE ?? '—'))}&emsp;
-                            <strong>{t('devSub')}</strong>{formatQty(r.DEV_SUB_QTY)}&emsp;
-                            <strong>{t('trackSub')}</strong>{formatQty(r.TRACK_SUB_QTY)}&emsp;
-                            <strong>{t('prodOrder')}</strong>{formatQty(r.PROD_ORDER)}&emsp;
-                            <strong>{t('rectifyOrder')}</strong>{formatQty(r.REWORK_ORDER)}
-                          </div>
-                          <div className="mq-expand-actions">
-                            <Button
-                              type="primary"
-                              size="small"
-                              icon={<Icon name="Tree" size={14} />}
-                              onClick={(e) => { e.stopPropagation(); viewBomFor(itemNo) }}
-                            >
-                              {t('viewBomThis')}
-                            </Button>
-                            <Button
-                              type="primary"
-                              size="small"
-                              icon={<Icon name="File" size={14} />}
-                              onClick={(e) => { e.stopPropagation(); viewFileFor(itemNo) }}
-                            >
-                              {t('viewFileThis')}
-                            </Button>
-                          </div>
-                        </div>
-                      </td>
-                    </tr>
-                  )}
                 </Fragment>
               )
             })}
+            {padBottom > 0 && <tr aria-hidden="true" style={{ height: padBottom }}><td colSpan={cols.length} style={{ padding: 0, border: 0 }} /></tr>}
           </tbody>
         </table>
       </div>

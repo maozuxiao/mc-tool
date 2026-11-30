@@ -337,7 +337,8 @@ dist/
 >    **③ Mermaid 图不回归**：AI 回复里生成 flowchart / sequenceDiagram / 带样式节点图，出图配色与 1.0.78 一致、可放大与复制源码；含 `foreignObject` 的图不再有潜在注入面。
 >    **④ 键盘展开**：物料 / BOM 结果表用 Tab 聚焦到数据行（有明显焦点框）、按 Enter 或 Space 展开 / 收起详情，鼠标点击行为不变；切到下一版本语言后登录失败 / 全局提示文案跟随当前语言。
 >    **⑤ 版本一致性**：`package.json` / `package-lock.json`（两处）均为 `1.0.79`，`electron-builder.yml` 为 `1.0.79.0`；产物为 `mc-material-query-setup-1.0.79.exe`、便携版 `mc-material-query-1.0.79.exe`、`latest.yml` 与 `.blockmap`。
->    **⑥ 自检**：`npx tsc --noEmit` 0 错误、`npm test -- --run` 178 passed（13 文件）、`npm run build` 三端通过；新增显式依赖 `dompurify@^3.4.17` 已写入 `package.json` / `package-lock.json`。
+>    **⑥ 虚拟化不回归**：物料 / BOM / 规格文件结果各查出数百行 → 表格只渲染视口附近的行，滚动到底部行数与导出 CSV 一致；BOM / 物料展开详情可用键盘 Enter/Space 展开，粘性表头与列宽拖拽正常。AI 长会话（几十条消息）上下滚动流畅，流式输出自动贴底、切回旧会话恢复上次滚动位置、「回到最新输出」正常。
+>    **⑦ 自检**：`npx tsc --noEmit` 0 错误、`npm test -- --run` 178 passed（13 文件）、`npm run build` 三端通过；新增显式依赖 `dompurify@^3.4.17` / `@tanstack/react-virtual@^3.14.31` 已写入 `package.json` / `package-lock.json`。ChatPanel 拆分为 `ChatPanel.tsx` / `MessageItem.tsx` / `chatPanelShared.ts`，对外 API 不变。
 
 ### 6. 发布到 GitHub Release
 

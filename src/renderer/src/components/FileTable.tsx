@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../store'
+import { useVirtualRows } from '../hooks/useVirtualRows'
 import { extractFileLink, escapeHtml } from '@shared/query'
 import { OA_ORIGIN } from '@shared/constants'
 import { NoDataState } from './NoDataState'
@@ -31,6 +32,16 @@ export function FileTable() {
   }
 
   const rows = fileData
+
+  // 1.0.79 行虚拟化：规格文件表没有展开行，平坦条目即数据行本身
+  const { parentRef, virtualizer } = useVirtualRows({
+    items: rows,
+    getKey: (_item, index) => index,
+    estimateSize: () => 36,
+  })
+  const virtualItems = virtualizer.getVirtualItems()
+  const padTop = virtualItems.length ? virtualItems[0].start : 0
+  const padBottom = virtualItems.length ? virtualizer.getTotalSize() - virtualItems[virtualItems.length - 1].end : 0
 
   const handleDownload = async (url: string, text: string, key: string) => {
     const id = `dl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
@@ -64,7 +75,7 @@ export function FileTable() {
       <div className="count-line">
         <span>{t('countFile', { n: rows.length })}</span>
       </div>
-      <div className="table-wrap">
+      <div className="table-wrap" ref={parentRef}>
         <table className="mq">
           <thead>
             <tr>
@@ -75,7 +86,10 @@ export function FileTable() {
             </tr>
           </thead>
           <tbody>
-            {rows.map((r, i) => {
+            {padTop > 0 && <tr aria-hidden="true" style={{ height: padTop }}><td colSpan={4} style={{ padding: 0, border: 0 }} /></tr>}
+            {virtualItems.map((vi) => {
+              const r = rows[vi.index]
+              const i = vi.index
               const itemNo = String(r.ITEM_NUMBER || r.itemNumber || '')
               const desc = String(r.ITEM_DESC || r.itemDes || '')
               const fileField = r.fileName || r.HAS_FILE || ''
@@ -83,7 +97,7 @@ export function FileTable() {
               const key = itemNo + '_' + i
               const isBusy = downloading === key
               return (
-                <tr key={i} className="data-row">
+                <tr key={vi.key} ref={virtualizer.measureElement} data-index={vi.index} className="data-row">
                   <td className="td-num">{i + 1}</td>
                   <td className="td-item">{escapeHtml(itemNo)}</td>
                   <td className="td-desc" title={escapeHtml(desc)}>{escapeHtml(desc)}</td>
@@ -107,6 +121,7 @@ export function FileTable() {
                 </tr>
               )
             })}
+            {padBottom > 0 && <tr aria-hidden="true" style={{ height: padBottom }}><td colSpan={4} style={{ padding: 0, border: 0 }} /></tr>}
           </tbody>
         </table>
       </div>

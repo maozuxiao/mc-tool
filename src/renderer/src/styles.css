@@ -1374,7 +1374,9 @@ table.mq.bom thead th:nth-child(10) { width: 56px; }
    这里刻意只用 contain: paint（不用 layout / size / content-visibility）：
    McSelect 的下拉面板是 position: fixed、按视口坐标定位的，一旦给祖先加 layout/paint 之外的
    包含性（或 content-visibility），它们就会被当成包含块而被裁切、错位。 */
-.table-wrap { overflow: auto; border-radius: 14px; border: 1px solid var(--mc-line); background: var(--mc-surface); contain: paint; }
+/* 1.0.79 行虚拟化：给滚动容器一个受限高度，虚拟器才能只渲染视口内的行。
+   上下仍是原生 table + 粘性表头；max-height 只在结果很多时生效，少量结果保持原样。 */
+.table-wrap { overflow: auto; max-height: min(62vh, 720px); border-radius: 14px; border: 1px solid var(--mc-line); background: var(--mc-surface); contain: paint; }
 table { width: 100%; border-collapse: collapse; font-size: var(--mc-font-sm); table-layout: fixed; }
 thead th {
   position: sticky; top: 0;
