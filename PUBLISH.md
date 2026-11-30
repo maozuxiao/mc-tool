@@ -37,11 +37,11 @@ git push origin master
 
 ### 2. 类型检查（建议）
 
-```powershell
-.\__tscheck.ps1
+```bash
+npx tsc --noEmit
 ```
 
-脚本会切 UTF-8 编码并运行 `tsc --noEmit`，末尾打印 `EXITCODE=0` 即通过。非零说明有类型错误，先修再打包。
+无输出即通过。非零说明有类型错误，先修再打包。
 
 ### 3. 改版本号（两处必须同步）
 
@@ -330,6 +330,14 @@ dist/
 >    **③ 气泡 chip 居中**：输入框贴图片 + 文字发送后，用户气泡里 chip 与文字垂直居中齐平（对照用户给的第三张图）；句首 / 句中 / 多个 chip 换行都对齐，纯文字消息无回归。
 >    **④ 版本一致性**：`package.json` / `package-lock.json`（两处）均为 `1.0.78`，`electron-builder.yml` 为 `1.0.78.0`；产物为 `mc-material-query-setup-1.0.78.exe`、便携版 `mc-material-query-1.0.78.exe`、`latest.yml` 与 `.blockmap`。
 >    **⑤ 自检**：`npx tsc --noEmit` 0 错误、`npm test` 178 passed（新增 `imageClipboard.test.ts` 11 例、`uiLang.test.ts` 双语 key 同步）、`npm run build` 通过。
+
+> 66. **v1.0.79 发布收口（前端安全与可访问性加固）**：
+>    **① BOM 附件安全**：物料查询→BOM 结果，含附件的行照常显示附件链接、点击照常下载；页面源码中附件链接不再直接出现服务端返回的原始 HTML 片段（经 DOMPurify 白名单净化，只留安全的 `<a href/target/rel>`）。
+>    **② token 日志静默**：正式包扫码登录全流程，控制台不再出现任何 `[QR]` 前缀日志（尤其 token / chain / lck 片段）；开发模式 `npm run dev` 下日志照常输出可供调试。
+>    **③ Mermaid 图不回归**：AI 回复里生成 flowchart / sequenceDiagram / 带样式节点图，出图配色与 1.0.78 一致、可放大与复制源码；含 `foreignObject` 的图不再有潜在注入面。
+>    **④ 键盘展开**：物料 / BOM 结果表用 Tab 聚焦到数据行（有明显焦点框）、按 Enter 或 Space 展开 / 收起详情，鼠标点击行为不变；切到下一版本语言后登录失败 / 全局提示文案跟随当前语言。
+>    **⑤ 版本一致性**：`package.json` / `package-lock.json`（两处）均为 `1.0.79`，`electron-builder.yml` 为 `1.0.79.0`；产物为 `mc-material-query-setup-1.0.79.exe`、便携版 `mc-material-query-1.0.79.exe`、`latest.yml` 与 `.blockmap`。
+>    **⑥ 自检**：`npx tsc --noEmit` 0 错误、`npm test -- --run` 178 passed（13 文件）、`npm run build` 三端通过；新增显式依赖 `dompurify@^3.4.17` 已写入 `package.json` / `package-lock.json`。
 
 ### 6. 发布到 GitHub Release
 

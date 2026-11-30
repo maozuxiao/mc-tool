@@ -2,6 +2,8 @@ import { memo, useRef, Fragment } from 'react'
 import { useStore } from '../store'
 import { useColResize } from '../hooks/useColResize'
 import { escapeHtml } from '@shared/query'
+import type { MaterialRow } from '@shared/types'
+import { rowActivateOnKey } from '../a11y'
 import { Button, Icon, Tag } from 'animal-island-ui'
 import { NoDataState } from './NoDataState'
 import { translateItemType, translateLifecycle } from '@shared/i18n'
@@ -111,7 +113,7 @@ export const MaterialTable = memo(function MaterialTable() {
   //    所以不能置 disabled——禁用按钮不派发 click，上一版「翻译中无法取消」正是这么来的；
   //    库 loading 的 pointer-events:none 由 .mq-translate-btn 的 !important 覆盖解除；
   //    ③ 全部译过 → 禁用。
-  const hasPendingDesc = matFiltered.some((r: any) => {
+  const hasPendingDesc = matFiltered.some((r: MaterialRow) => {
     const d = String(r.ITEM_DESC ?? '').trim()
     return !!d && !descState.map[d]
   })
@@ -154,7 +156,7 @@ export const MaterialTable = memo(function MaterialTable() {
               : t('translateDesc')}
           </Button>
           {/* 已有译文时才出现「显示原文 / 显示译文」切换；导出 CSV 跟随当前显隐 */}
-          {matFiltered.some((r: any) => descState.map[String(r.ITEM_DESC ?? '')]) && (
+          {matFiltered.some((r: MaterialRow) => descState.map[String(r.ITEM_DESC ?? '')]) && (
             <Button type="default" size="small" onClick={() => toggleDescVisible('mat')}>
               {descState.visible ? t('descShowOriginal') : t('descShowTranslated')}
             </Button>
@@ -183,14 +185,21 @@ export const MaterialTable = memo(function MaterialTable() {
             </tr>
           </thead>
           <tbody>
-            {matFiltered.map((r: any, i: number) => {
+            {matFiltered.map((r: MaterialRow, i: number) => {
               // 料号可能重复，必须保证 key 唯一，否则 React diff 错乱会导致序号/行数异常
               const rowKey = `${String(r.ITEM_NUMBER ?? i)}-${i}`
               const expanded = expandedKeys.has(rowKey)
               const itemNo = String(r.ITEM_NUMBER ?? '')
               return (
                 <Fragment key={rowKey}>
-                  <tr className="data-row" data-cursor="pointer" onClick={() => toggleExpand(rowKey)}>
+                  <tr
+                    className="data-row"
+                    data-cursor="pointer"
+                    onClick={() => toggleExpand(rowKey)}
+                    onKeyDown={(e) => rowActivateOnKey(e, () => toggleExpand(rowKey))}
+                    tabIndex={0}
+                    aria-expanded={expanded}
+                  >
                     {cols.map(c => {
                       if (c.k === '#') return <td key="#" className="td-num">{i + 1}</td>
                       if (c.k === 'ITEM_NUMBER') return <td key={c.k} className="td-item">{escapeHtml(itemNo)}</td>
@@ -218,7 +227,7 @@ export const MaterialTable = memo(function MaterialTable() {
                       if (c.k === 'ON_HAND_QTY') {
                         const raw = r.ON_HAND_QTY
                         const qty = raw !== undefined && raw !== null && raw !== '' ? Number(raw).toLocaleString() : '-'
-                        const qc = parseFloat(raw) > 0 ? 'qty-pos' : 'qty-zero'
+                        const qc = parseFloat(String(raw)) > 0 ? 'qty-pos' : 'qty-zero'
                         return <td key={c.k} className="td-qty"><span className={qc}>{qty}</span></td>
                       }
                       return <td key={c.k}>{escapeHtml(String(r[c.k] ?? ''))}</td>

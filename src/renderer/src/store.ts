@@ -8,6 +8,7 @@ import {
 } from '@shared/query'
 import { OA_ORIGIN, STATUS_CLS } from '@shared/constants'
 import { pickTranslateModel } from './translateModel'
+import { errorMessage } from './error'
 import type { MaterialRow } from '@shared/types'
 
 export type Tab = 'mat' | 'bom' | 'file'
@@ -218,9 +219,9 @@ const DESC_FIELD: Record<DescTransKind, string> = {
 
 /** 按译文缓存替换指定描述列（仅当该页处于「显示译文」时）；未翻译的行保持中文原值。
  *  只换字段值，列序 / 表头 / 其他字段原样不动；译文按「中文原文」为键，错行不会错位。 */
-function applyDescTrans(rows: any[], st: DescTransState, field: string): any[] {
+function applyDescTrans(rows: MaterialRow[], st: DescTransState, field: string): MaterialRow[] {
   if (!st.visible || !Object.keys(st.map).length) return rows
-  return rows.map((r: any) => {
+  return rows.map((r: MaterialRow) => {
     const zh = String(r[field] ?? '')
     const en = st.map[zh]
     return en ? { ...r, [field]: en } : r
@@ -228,9 +229,9 @@ function applyDescTrans(rows: any[], st: DescTransState, field: string): any[] {
 }
 
 /** 当前结果集里尚未翻译的描述（去重、保序）—— 已译过的按原文键跳过，支持增量续翻 */
-function pendingDescs(rows: any[], st: DescTransState, field: string): string[] {
+function pendingDescs(rows: MaterialRow[], st: DescTransState, field: string): string[] {
   return Array.from(new Set(
-    (rows || []).map((r: any) => String(r[field] ?? '').trim()).filter(Boolean)
+    (rows || []).map((r: MaterialRow) => String(r[field] ?? '').trim()).filter(Boolean)
   )).filter(d => !st.map[d])
 }
 
@@ -238,17 +239,17 @@ function pendingDescs(rows: any[], st: DescTransState, field: string): string[] 
 async function fetchJSON(url: string, _retry = true): Promise<any> {
   try {
     return await window.mcApi.fetchOA(url)
-  } catch (err: any) {
+  } catch (err: unknown) {
     // OA 接口要求重新走 SSO 认证（cookie 触发 302 reauth）时：
     // 先尝试让主进程自动预热一次 OA 会话并重试，避免误打扰用户重新登录；
     // 仅当重试仍失败才拉起重新登录界面。
-    if (err?.message === 'NEED_RELOGIN' && _retry) {
+    if (errorMessage(err) === 'NEED_RELOGIN' && _retry) {
       try {
         // 触发主进程重新预热 OA 会话（authnEngine + portal 落地 + 探测）
         window.mcApi.refreshOaSession && await window.mcApi.refreshOaSession()
       } catch {}
-      return window.mcApi.fetchOA(url).catch((err2: any) => {
-        if (err2?.message === 'NEED_RELOGIN') {
+      return window.mcApi.fetchOA(url).catch((err2: unknown) => {
+        if (errorMessage(err2) === 'NEED_RELOGIN') {
           // 1.0.34：自愈（refreshOaSession）与重试都失败，标记失效以显示顶部提示条
           try { useStore.getState().setSessionExpired(true) } catch {}
           try { useStore.getState().reLogin() } catch {}
@@ -257,7 +258,7 @@ async function fetchJSON(url: string, _retry = true): Promise<any> {
         throw err2
       })
     }
-    if (err?.message === 'NEED_RELOGIN') {
+    if (errorMessage(err) === 'NEED_RELOGIN') {
       try { useStore.getState().setSessionExpired(true) } catch {}
       try { useStore.getState().reLogin() } catch {}
       throw new Error('会话已失效，请重新登录')

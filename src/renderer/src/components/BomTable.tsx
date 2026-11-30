@@ -1,6 +1,9 @@
 import { memo, Fragment } from 'react'
 import { useStore } from '../store'
-import { escapeHtml, fixLinks } from '@shared/query'
+import { escapeHtml } from '@shared/query'
+import type { MaterialRow } from '@shared/types'
+import { sanitizeAttachmentHtml } from '../sanitize'
+import { rowActivateOnKey } from '../a11y'
 import { OA_ORIGIN } from '@shared/constants'
 import { Button, Icon } from 'animal-island-ui'
 import { NoDataState } from './NoDataState'
@@ -37,7 +40,7 @@ export const BomTable = memo(function BomTable() {
 
   // 翻译按钮三态（与 MaterialTable 一致）：有待译 → 可点开始；翻译中 → 仍可点（再次点击弹取消确认，
   // 不能置 disabled，否则 click 不派发）；全部译过 → 禁用。
-  const hasPendingDesc = bomFiltered.some((r: any) => {
+  const hasPendingDesc = bomFiltered.some((r: MaterialRow) => {
     const d = String(r.COMPONENT_ITEM_DESC ?? '').trim()
     return !!d && !descState.map[d]
   })
@@ -73,7 +76,7 @@ export const BomTable = memo(function BomTable() {
               : t('translateDesc')}
           </Button>
           {/* 已有译文时才出现「显示原文 / 显示译文」切换；导出 CSV 跟随当前显隐 */}
-          {bomFiltered.some((r: any) => descState.map[String(r.COMPONENT_ITEM_DESC ?? '')]) && (
+          {bomFiltered.some((r: MaterialRow) => descState.map[String(r.COMPONENT_ITEM_DESC ?? '')]) && (
             <Button type="default" size="small" onClick={() => toggleDescVisible('bom')}>
               {descState.visible ? t('descShowOriginal') : t('descShowTranslated')}
             </Button>
@@ -99,13 +102,20 @@ export const BomTable = memo(function BomTable() {
             </tr>
           </thead>
           <tbody>
-            {bomFiltered.map((r: any, i: number) => {
+            {bomFiltered.map((r: MaterialRow, i: number) => {
               const key = i
               const expanded = expandedKeys.has(key)
               return (
                 <Fragment key={key}>
                   {/* 点击只展开/收起本地详情，不发起查询、不切换 tab（对齐用户脚本 bomTog） */}
-                  <tr className="data-row" data-cursor="pointer" onClick={() => toggle(key)}>
+                  <tr
+                    className="data-row"
+                    data-cursor="pointer"
+                    onClick={() => toggle(key)}
+                    onKeyDown={(e) => rowActivateOnKey(e, () => toggle(key))}
+                    tabIndex={0}
+                    aria-expanded={expanded}
+                  >
                     <td>{v(r.BOM_LEVEL)}</td>
                     <td className="td-item">{v(r.COMPONENT_ITEM)}</td>
                     {/* 组件描述列：显译文态且有 AI 译文时显示英文，中文原文收进悬停提示 */}
@@ -126,7 +136,7 @@ export const BomTable = memo(function BomTable() {
                     <td className="td-qty">{v(r.ON_HAND_QTY)}</td>
                     <td>
                       {r.HAS_FILE
-                        ? <span dangerouslySetInnerHTML={{ __html: fixLinks(String(r.HAS_FILE), OA_ORIGIN) }} />
+                        ? <span dangerouslySetInnerHTML={{ __html: sanitizeAttachmentHtml(String(r.HAS_FILE), OA_ORIGIN) }} />
                         : '—'}
                     </td>
                   </tr>
@@ -150,7 +160,7 @@ export const BomTable = memo(function BomTable() {
                               type="primary"
                               size="small"
                               icon={<Icon name="Tree" size={14} />}
-                              onClick={(e) => { e.stopPropagation(); searchBom(r.COMPONENT_ITEM) }}
+                              onClick={(e) => { e.stopPropagation(); searchBom(String(r.COMPONENT_ITEM ?? '')) }}
                             >
                               {t('viewBomComp')}
                             </Button>
@@ -158,7 +168,7 @@ export const BomTable = memo(function BomTable() {
                               type="primary"
                               size="small"
                               icon={<Icon name="File" size={14} />}
-                              onClick={(e) => { e.stopPropagation(); searchFile(r.COMPONENT_ITEM) }}
+                              onClick={(e) => { e.stopPropagation(); searchFile(String(r.COMPONENT_ITEM ?? '')) }}
                             >
                               {t('viewFileComp')}
                             </Button>

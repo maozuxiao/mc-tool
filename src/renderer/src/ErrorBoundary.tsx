@@ -1,16 +1,15 @@
-import { Component, ReactNode } from 'react'
+import { Component, type ErrorInfo, type ReactNode } from 'react'
 
 export class ErrorBoundary extends Component<{ children: ReactNode }, { err: string }> {
   state = { err: '' }
-  static getDerivedStateFromError(error: any) {
+  static getDerivedStateFromError(error: Error) {
     return { err: String(error && error.stack ? error.stack : error) }
   }
-  componentDidCatch(error: any, info: any) {
+  componentDidCatch(error: Error, info: ErrorInfo) {
     const msg = `[RENDER-CRASH] ${String(error && error.stack ? error.stack : error)}\n${info && info.componentStack ? info.componentStack : ''}`
     // 落盘到主进程日志
     try {
-      const fs = (window as any).mcApi
-      if (fs && fs.logError) fs.logError(msg)
+      if (window.mcApi?.logError) window.mcApi.logError(msg)
     } catch {}
     console.error(msg)
   }

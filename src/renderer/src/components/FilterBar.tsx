@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../store'
 import { Input, Button, Icon } from 'animal-island-ui'
 import { translateLifecycle } from '@shared/i18n'
+import type { MaterialRow } from '@shared/types'
 import { McSelect } from './McSelect'
 
 function LifecycleDropdown({
@@ -127,7 +128,7 @@ export function FilterBar({ disabled, target = 'mat' }: { disabled: boolean; tar
 
   // 从当前搜索结果中动态收集实际出现的生命周期值
   const statusOptions = Array.from(
-    new Set((allData || []).map((r: any) => String(r.INV_STATUS_NAME ?? '')).filter(Boolean))
+    new Set((allData || []).map((r: MaterialRow) => String(r.INV_STATUS_NAME ?? '')).filter(Boolean))
   ).sort()
 
   const typeOptions = [

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { Button, Icon } from 'animal-island-ui'
 import { useStore } from '../store'
+import { errorMessage } from '../error'
 
 interface Props {
   loginState: 'checking' | 'logging' | 'failed' | 'ok'
@@ -20,6 +21,11 @@ type StatusKey =
   | 'qrFail'
 
 const MAX_POLL_MS = 3 * 60 * 1000 // 最多轮询 3 分钟
+
+// 二维码 token / authChainCode 属于登录态敏感信息，调试日志仅在开发环境输出。
+const DEV = (import.meta as any).env?.DEV === true
+/** 统一的开发日志出口：正式包完全静默，避免 token 片段与轮询细节落到控制台/日志文件 */
+const qrLog = (...args: unknown[]) => { if (DEV) console.log('[QR]', ...args) }
 
 /**
  * 拉码失败后的自动重试次数（2026-10-27 由 6 降到 1）。
@@ -100,7 +106,7 @@ export function LoginOverlay({ loginState }: Props) {
     const seq = ++fetchSeqRef.current
     const alive = () => seq === fetchSeqRef.current
     lastFetchAtRef.current = Date.now()
-    console.log('[QR] fetchQr called, loginState=', loginState, 'forceQr=', forceQr, 'seq=', seq)
+    qrLog('fetchQr called, loginState=', loginState, 'forceQr=', forceQr, 'seq=', seq)
     stopPolling()
     setLoading(true)
     setError('')
@@ -115,14 +121,14 @@ export function LoginOverlay({ loginState }: Props) {
     setExpired(false)
     setStatus('qrFetching')
     try {
-      console.log('[QR] invoking startQrLogin...')
+      qrLog('invoking startQrLogin...')
       // forceQr=true 表示用户手动点击刷新：跳过主进程自动认证判断，直接获取二维码
       const res = await window.mcApi.startQrLogin(forceQr)
       if (!alive()) {
-        console.log('[QR] stale response dropped (seq=', seq, ')')
+        qrLog('stale response dropped (seq=', seq, ')')
         return
       }
-      console.log('[QR] startQrLogin result=', res)
+      qrLog('startQrLogin result=', res)
       if (!res.success) {
         // 可重试错误：自动退避重试，IAM 一恢复即出新码，无需用户手动刷新。
         //  - network  ：IAM 超时/不可达
@@ -142,7 +148,7 @@ export function LoginOverlay({ loginState }: Props) {
       }
       // OA 已登录态（SESSION 仍热，登录页直接 200 无 lck）：无需扫码，直接进工具
       if (res.alreadyLoggedIn) {
-        console.log('[QR] alreadyLoggedIn=true, skip QR and enter tool')
+        qrLog('alreadyLoggedIn=true, skip QR and enter tool')
         useStore.getState().setLoginState('ok')
         useStore.getState().setLoggedIn(true)
         useStore.getState().setLanding(false)
@@ -158,13 +164,13 @@ export function LoginOverlay({ loginState }: Props) {
       setQrSrc(buildQrSrc(msg))
       setStatus('qrScanHint')
       setLoading(false)
-    } catch (e: any) {
+    } catch (e: unknown) {
       // 过期请求的失败不该污染界面（可能已经有新码在展示）
       if (!alive()) {
-        console.log('[QR] stale error dropped:', e?.message)
+        qrLog('stale error dropped:', errorMessage(e))
         return
       }
-      const msg = e.message || useStore.getState().t('errQrFetch')
+      const msg = errorMessage(e) || useStore.getState().t('errQrFetch')
       // 主进程正在并发获取二维码（互斥锁拒绝），稍候自动重试，不向用户报错
       if (/正在获取二维码/.test(msg)) {
         setStatus('qrFetching')
@@ -218,7 +224,7 @@ export function LoginOverlay({ loginState }: Props) {
       // 2026-10-30 现场：界面**有二维码、能扫**，但全局只出码、main 侧一条 authExecute 都没有。
       // 原因就是这里静默 return —— qrSrc 来自 qrMsg，缺 chain / lck 时二维码照样渲染，
       // 于是「扫了永远登不上」且没有任何线索。现在把缺哪一项明确打出来。
-      console.warn(
+      if (DEV) console.warn(
         '[QR] poll NOT started — token:', qrToken ? qrToken.slice(0, 8) : '(empty)',
         'chain:', authChainCode || '(empty)',
         'lck:', lck ? lck.slice(0, 16) : '(empty)'
@@ -227,7 +233,7 @@ export function LoginOverlay({ loginState }: Props) {
       // 只在「已出过码」之后才重拉 —— 首次拉码本来就还没填齐，不该额外打一次。
       if (pollRepairRef.current < 2 && qrToken && Date.now() - lastFetchAtRef.current > 1500) {
         pollRepairRef.current++
-        console.warn('[QR] poll repair -> refetch #', pollRepairRef.current)
+        if (DEV) console.warn('[QR] poll repair -> refetch #', pollRepairRef.current)
         window.setTimeout(() => {
           if (useStore.getState().loginState !== 'logging') return
           fetchQr(true, 0)
@@ -236,7 +242,7 @@ export function LoginOverlay({ loginState }: Props) {
       return
     }
     pollRepairRef.current = 0
-    console.log('[QR] start long-polling, token=', qrToken.slice(0, 8), 'chain=', authChainCode.slice(0, 8))
+    qrLog('start long-polling, token=', qrToken.slice(0, 8), 'chain=', authChainCode.slice(0, 8))
     startedAtRef.current = Date.now()
     pollingRef.current = true
 
@@ -255,7 +261,7 @@ export function LoginOverlay({ loginState }: Props) {
       if (!pollingRef.current) return
       try {
         const poll = await window.mcApi.pollQrLogin({ qrToken, authChainCode, lck, entityId: 'oa' })
-        console.log('[QR] poll result=', poll)
+        qrLog('poll result=', poll)
 
         if (!pollingRef.current) return
 
@@ -293,7 +299,7 @@ export function LoginOverlay({ loginState }: Props) {
           if (Date.now() - lastFetchAtRef.current > 10_000) autoRefreshRef.current = 0
           if (autoRefreshRef.current < 5) {
             autoRefreshRef.current++
-            console.log('[QR] expired(4005) -> auto refresh #', autoRefreshRef.current)
+            qrLog('expired(4005) -> auto refresh #', autoRefreshRef.current)
             window.setTimeout(() => {
               if (useStore.getState().loginState !== 'logging') return
               fetchQr(true, 3)
@@ -316,8 +322,8 @@ export function LoginOverlay({ loginState }: Props) {
         }
 
         schedule(1000)
-      } catch (e: any) {
-        console.error('[QR] poll exception', e)
+      } catch (e: unknown) {
+        if (DEV) console.error('[QR] poll exception', e)
         schedule(2000)
       }
     }

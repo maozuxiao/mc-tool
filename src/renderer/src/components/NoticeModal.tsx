@@ -15,19 +15,18 @@ import { useStore } from '../store'
  * 由本组件按当前语言取词后展示，避免再冒出原生框。
  */
 export function NoticeModal() {
-  const t = useStore(s => s.t)
   const notice = useStore(s => s.notice)
   const clearNotice = useStore(s => s.clearNotice)
 
   useEffect(() => {
     const offNotice = window.mcApi.onMcNotice?.((key: string) => {
-      if (key) useStore.getState().showNotice(t(key as any), 'info')
+      if (key) useStore.getState().showNotice(useStore.getState().t(key), 'info')
     })
     const offRestored = window.mcApi.onWjxtSessionRestored?.(() => {
-      useStore.getState().showNotice(t('aiWjxtRestored'), 'info')
+      useStore.getState().showNotice(useStore.getState().t('aiWjxtRestored'), 'info')
     })
     return () => { offNotice?.(); offRestored?.() }
-  }, [t])
+  }, [])
 
   const close = () => clearNotice()
 

@@ -109,13 +109,15 @@ export function App() {
         const reason = s.reason
         setLoginError(
           // 2026-10-26：主动登出不是失败，别用「登录未完成」这种口吻。
+          // 从 store 实时取 t：此监听在挂载时注册一次，若闭包捕获挂载时的 t，
+          // 切换语言后收到的登录失败事件会显示旧语言文案。
           reason === 'logout'
-            ? t('qrLoggedOut')
+            ? useStore.getState().t('qrLoggedOut')
             : reason === 'network'
-              ? t('errLoginNetwork')
+              ? useStore.getState().t('errLoginNetwork')
               : reason === 'expired'
-                ? t('errLoginExpired')
-                : t('errLoginIncomplete')
+                ? useStore.getState().t('errLoginExpired')
+                : useStore.getState().t('errLoginIncomplete')
         )
         // 1.0.53：只在「刚刚从已登录掉下来」或「当前不在扫码态」时才请求重取二维码。
         // 主进程侧的触发源已增至三处（窗口 focus / 心跳兜底 / 原有路径），其中窗口 focus

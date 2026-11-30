@@ -1,6 +1,7 @@
 import { createContext, memo, useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useStore } from '../../store'
+import { sanitizeMermaidSvg } from '../../sanitize'
 
 /**
  * AI 回复里的 Mermaid 图（1.0.71）。
@@ -14,8 +15,8 @@ import { useStore } from '../../store'
  *    所以图是在 `code` 组件的**自定义渲染**里生成的：sanitize 只作用于 Markdown 转出的
  *    hast，组件返回的 JSX 不受影响，等于我们自己接管了这段 DOM。安全性由
  *    mermaid 的 `securityLevel: 'strict'` 负责（它会净化 label 里的 HTML / 事件属性），
- *    `htmlLabels: false` 再压掉一部分 HTML label，最后过一道自研的 `hardenSvg`
- *    （见下）—— 三层叠加，不依赖任何单一环节。
+ *    `htmlLabels: false` 再压掉一部分 HTML label，最后过一道 DOMPurify 白名单净化
+ *    （sanitizeMermaidSvg）—— 三层叠加，不依赖任何单一环节。
  *
  * 2) **mermaid 必须懒加载**。它整包 ~3MB（本项目 renderer 还关了 minify），首屏加载
  *    会被拖慢；`import('mermaid')` 让 rollup 单独切一个 chunk，只有真的出现图表时才请求。
@@ -63,47 +64,6 @@ function isDarkMode(): boolean {
   return document.documentElement.dataset.mode === 'dark'
 }
 
-/**
- * 渲染结果的最后一道闸。
- *
- * 即便 mermaid 已经是 `securityLevel: 'strict'`（内部会净化 label 里的 HTML），也不要
- * 直接把它的字符串塞进 dangerouslySetInnerHTML —— 这段 HTML 的源头是模型输出，
- * 而渲染层是唯一还持有 preload API 的地方。这里做纯白名单式清理（只删不加）：
- *   - 干掉 script / iframe / object / embed / link / meta / base / form
- *   - 干掉所有 on* 事件属性与 javascript: 协议
- * 解析失败（非严格 XML）就原样返回：mermaid 的 cleanUpSvgCode 已保证 <br> 等已闭合，
- * 走不到这里基本只有 svg 为空这一种情况。
- */
-const DANGEROUS_TAGS = new Set(['script', 'iframe', 'object', 'embed', 'link', 'meta', 'base', 'form'])
-
-function hardenSvg(svg: string): string {
-  try {
-    const doc = new DOMParser().parseFromString(svg, 'image/svg+xml')
-    if (doc.getElementsByTagName('parsererror').length) return svg
-    const nodes = Array.from(doc.getElementsByTagName('*'))
-    for (const el of nodes) {
-      if (DANGEROUS_TAGS.has(el.tagName.toLowerCase())) {
-        el.remove()
-        continue
-      }
-      for (const attr of Array.from(el.attributes)) {
-        const name = attr.name.toLowerCase()
-        if (name.startsWith('on')) {
-          el.removeAttribute(attr.name)
-          continue
-        }
-        if ((name === 'href' || name === 'xlink:href' || name === 'src')
-          && /^\s*(javascript|data:text\/html)/i.test(attr.value)) {
-          el.removeAttribute(attr.name)
-        }
-      }
-    }
-    return new XMLSerializer().serializeToString(doc.documentElement)
-  } catch {
-    return svg
-  }
-}
-
 function shortError(e: unknown): string {
   const raw = String((e as any)?.message || e || '').trim()
   if (!raw) return ''
@@ -147,7 +107,7 @@ const MermaidBlock = memo(function MermaidBlock({ code }: { code: string }) {
         themeVariables: { background: 'transparent' },
         fontFamily: 'inherit',
         // htmlLabels:false 能压掉一部分 HTML label，但 mermaid 11 的 classic 节点
-        // 仍会用 foreignObject 包一层 <span>（实测），所以外部还得有 hardenSvg 兜底
+        // 仍会用 foreignObject 包一层 <span>（实测），所以外部还得有 sanitizeMermaidSvg 兜底
         flowchart: { htmlLabels: false, useMaxWidth: true },
         sequence: { useMaxWidth: true },
         gantt: { useMaxWidth: true },
@@ -158,7 +118,7 @@ const MermaidBlock = memo(function MermaidBlock({ code }: { code: string }) {
     })
       .then((res) => {
         if (!alive || seq !== seqRef.current) return
-        setSvg(res?.svg ? hardenSvg(res.svg) : '')
+        setSvg(res?.svg ? sanitizeMermaidSvg(res.svg) : '')
       })
       .catch((e) => {
         if (!alive || seq !== seqRef.current) return

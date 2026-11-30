@@ -3,6 +3,7 @@ import { useStore } from '../store'
 import { extractFileLink, escapeHtml } from '@shared/query'
 import { OA_ORIGIN } from '@shared/constants'
 import { NoDataState } from './NoDataState'
+import { errorMessage } from '../error'
 
 export function FileTable() {
   const t = useStore(s => s.t)
@@ -37,8 +38,8 @@ export function FileTable() {
     setProgress(null)
     setDownloading(key)
     try {
-      const res: any = await (window as any).mcApi?.downloadFile
-        ? await (window as any).mcApi.downloadFile({ url, filename: text, id })
+      const res = window.mcApi?.downloadFile
+        ? await window.mcApi.downloadFile({ url, filename: text, id })
         : { ok: false, error: 'no ipc' }
       if (!res?.ok) {
         if (res?.error === 'NEED_RELOGIN') {
@@ -51,8 +52,8 @@ export function FileTable() {
         // 成功依旧不弹「已保存」，但改名必须让用户知道实际文件名，否则回去找不到文件
         void window.mcApi.showMessage({ type: 'info', message: t('downloadRenamed', { p: String(res?.savedPath || '') }) })
       }
-    } catch (e: any) {
-      void window.mcApi.showMessage({ type: 'error', message: t('fileDownloadFail', { m: e?.message || String(e) }) })
+    } catch (e: unknown) {
+      void window.mcApi.showMessage({ type: 'error', message: t('fileDownloadFail', { m: errorMessage(e) }) })
     } finally {
       setDownloading(null)
     }

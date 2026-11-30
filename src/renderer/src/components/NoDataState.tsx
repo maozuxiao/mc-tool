@@ -18,8 +18,8 @@ export function NoDataState() {
       <div className="mc-nodata__blob">
         <Icon name="Search" size={44} className="mc-nodata__icon" />
       </div>
-      <div className="mc-nodata__title">{t('noDataTitle' as any)}</div>
-      <div className="mc-nodata__hint">{t('noDataHint' as any)}</div>
+      <div className="mc-nodata__title">{t('noDataTitle')}</div>
+      <div className="mc-nodata__hint">{t('noDataHint')}</div>
     </div>
   )
 }
