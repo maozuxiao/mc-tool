@@ -340,6 +340,13 @@ dist/
 >    **⑥ 虚拟化不回归**：物料 / BOM / 规格文件结果各查出数百行 → 表格只渲染视口附近的行，滚动到底部行数与导出 CSV 一致；BOM / 物料展开详情可用键盘 Enter/Space 展开，粘性表头与列宽拖拽正常。AI 长会话（几十条消息）上下滚动流畅，流式输出自动贴底、切回旧会话恢复上次滚动位置、「回到最新输出」正常。
 >    **⑦ 自检**：`npx tsc --noEmit` 0 错误、`npm test -- --run` 178 passed（13 文件）、`npm run build` 三端通过；新增显式依赖 `dompurify@^3.4.17` / `@tanstack/react-virtual@^3.14.31` 已写入 `package.json` / `package-lock.json`。ChatPanel 拆分为 `ChatPanel.tsx` / `MessageItem.tsx` / `chatPanelShared.ts`，对外 API 不变。
 
+> 67. **v1.0.80 发布收口（C39 / C39B 替换料提醒）**：
+>    **① C39 / C39B 提醒**：AI 助手里用 `mc_query item 5152109100041`（C39 旧料号）→ 结果带 `pn_switch.role='old'`，`new_pn=5152251100007`，stdout 出现 `[PN][WARN] ... 建议改用新料号`，HTML 报告有提示块；直接问「5152109100041 用什么替代」也应提示新料号。C39B 旧料号 `5152111100009` → `5152249100005` 同理；查新料号显示 `role='new'` 并提示替代的旧料号。
+>    **② 无截止日文案**：C39/C39B 提醒一律不出现「截止」「不接单」「锁 BOM」字样，只说「建议改用新料号，未设定截止日期」；AD Plus2.0 旧料号 `5154021100047` 仍显示「2026-10-31 之后旧料号一律不接单」原文案，BOM 汇总条同样正确分支。
+>    **③ 数据完整性**：`pn_switchover.json` count=21 / notices=2 / C39+C39B items=12；Excel 中 2 条「无历史料号」新料号未纳入。
+>    **④ 版本一致性**：`package.json` / `package-lock.json`（两处）均为 `1.0.80`，`electron-builder.yml` 为 `1.0.80.0`；产物为 `mc-material-query-setup-1.0.80.exe`、便携版 `mc-material-query-1.0.80.exe`、`latest.yml` 与 `.blockmap`。
+>    **⑤ 自检**：`node --check mc_query.js` 通过、`npx tsc --noEmit` 0 错误、`npm test -- --run` 178 passed（13 文件）、`npm run build` 三端通过。
+
 ### 6. 发布到 GitHub Release
 
 需要一个有**仓库写权限**的 GitHub Token，二选一：

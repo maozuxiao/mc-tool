@@ -82,7 +82,7 @@ function attachImx307(rows) {
 
 // ── 料号切换 / 替代通知（本地静态数据，按**料号**精确命中）─────────────
 // 与上面 IMX307 那套互补：IMX307 是「按描述命中」，这里是「按料号命中」。
-// 查到切换前料号 → 提示新料号 + 截止日（截止后旧料号一律不接单）；
+// 查到切换前料号 → 提示新料号；有截止日的通知附带截止要求，无截止日的只提示建议改用新料号；
 // 查到切换后料号 → 提示它替代了哪个旧料号。生命周期/库存仍以服务器为准。
 let _pnSwitchCache = null;
 function loadPnSwitch() {
@@ -109,7 +109,9 @@ function loadPnSwitch() {
           version: it.version_zh || it.version_en || '',
           region: it.region_zh || it.region_en || '',
           old_pn: it.old,
-          new_pn: it.new
+          new_pn: it.new,
+          old_desc: it.old_desc || '',
+          new_desc: it.new_desc || ''
         };
         byOld[normStr(it.old)] = { ...info, role: 'old' };
         byNew[normStr(it.new)] = { ...info, role: 'new' };
@@ -128,6 +130,11 @@ function pnSwitchOf(itemNumber) {
   const code = normStr(itemNumber);
   if (!code) return null;
   return byOld[code] || byNew[code] || null;
+}
+
+/** 通知里 version / region 都可为空（如 C39/C39B 只有版本没有区域），拼接时跳过空项 */
+function pnVariantLabel(s) {
+  return [s.version, s.region].filter(Boolean).join(' ');
 }
 
 // 对物料行数组附加 pn_switch 字段（按料号精确匹配；新旧两侧都标）
@@ -172,9 +179,13 @@ function logPnSwitch(rows, label) {
     const s = r.pn_switch;
     const who = `${label || ''}${r.ITEM_NUMBER || ''}`;
     if (s.role === 'old') {
-      console.log(`[PN][WARN] ${who} 是**切换前**料号 → 新料号 ${s.new_pn}（${s.version} ${s.region}）；${s.deadline} 之后旧料号一律不接单，新订单一律报新料号`);
+      if (s.deadline) {
+        console.log(`[PN][WARN] ${who} 是**切换前**料号 → 新料号 ${s.new_pn}（${pnVariantLabel(s)}）；${s.deadline} 之后旧料号一律不接单，新订单一律报新料号`);
+      } else {
+        console.log(`[PN][WARN] ${who} 是旧料号 → 建议改用新料号 ${s.new_pn}（${pnVariantLabel(s)}）；本通知未设定截止日期，涉及报价/下单/备货请优先使用新料号`);
+      }
     } else {
-      console.log(`[PN][INFO] ${who} 是**切换后**新料号，替代 ${s.old_pn}（${s.version} ${s.region}）`);
+      console.log(`[PN][INFO] ${who} 是**切换后**新料号，替代 ${s.old_pn}（${pnVariantLabel(s)}）`);
     }
   }
   if (hits.length) console.log(`[PN] ${hits.length} 条记录涉及料号切换，已附加 pn_switch（新旧对照 / 截止日 / 切换要求）`);
@@ -185,11 +196,17 @@ function logPnSwitch(rows, label) {
 function pnSwitchTipHtml(s) {
   if (!s) return '';
   if (s.role === 'old') {
-    return `<div class="pn-switch-tip">🔁 料号已切换：新料号 <span class="repl">${esc(s.new_pn)}</span>（${esc(s.version)} ${esc(s.region)}）`
-      + `<div class="pn-switch-sub">${esc(s.deadline || '')} 后旧料号一律不接单；新订单一律报新料号。</div></div>`;
+    const sub = s.deadline
+      ? `${esc(s.deadline)} 后旧料号一律不接单；新订单一律报新料号。`
+      : '旧料号建议改用新料号；本通知未设定截止日期，涉及报价/下单/备货请优先使用新料号。';
+    return `<div class="pn-switch-tip">🔁 料号已切换：新料号 <span class="repl">${esc(s.new_pn)}</span>（${esc(pnVariantLabel(s))}）`
+      + `<div class="pn-switch-sub">${sub}</div></div>`;
   }
-  return `<div class="pn-switch-tip new">🔁 切换后新料号，替代 <span class="repl">${esc(s.old_pn)}</span>（${esc(s.version)} ${esc(s.region)}）`
-    + `<div class="pn-switch-sub">功能与使用方式不变（内置 128GB eMMC + 2 个 Micro SD 卡槽）。</div></div>`;
+  const newSub = s.deadline
+    ? '功能与使用方式不变（内置 128GB eMMC + 2 个 Micro SD 卡槽）。'
+    : esc(s.change || '功能与使用方式不变。');
+  return `<div class="pn-switch-tip new">🔁 切换后新料号，替代 <span class="repl">${esc(s.old_pn)}</span>（${esc(pnVariantLabel(s))}）`
+    + `<div class="pn-switch-sub">${newSub}</div></div>`;
 }
 
 /** BOM 页顶部的切换汇总条 */
@@ -207,7 +224,11 @@ function pnSwitchBannerHtml(bomRows) {
     cells.push(`<div>✓ 切换后新料号 ${news.length} 个，替代旧料号 ${news.map(r => esc(r.pn_switch.old_pn)).join('、')}</div>`);
   }
   const s = hits[0].pn_switch;
-  cells.push(`<div class="pn-switch-sub">${esc(s.deadline || '')} 后旧料号一律不接单；锁 BOM 客户须在 ${esc(s.lockBomDeadline || '')} 前完成切换（${esc(s.title)}）</div>`);
+  if (s.deadline) {
+    cells.push(`<div class="pn-switch-sub">${esc(s.deadline)} 后旧料号一律不接单；锁 BOM 客户须在 ${esc(s.lockBomDeadline || '')} 前完成切换（${esc(s.title)}）</div>`);
+  } else {
+    cells.push(`<div class="pn-switch-sub">旧料号建议改用对应新料号；本通知未设定截止日期，涉及报价/下单/备货请优先使用新料号（${esc(s.title)}）</div>`);
+  }
   return `<div class="pn-switch-tip">${cells.join('')}</div>`;
 }
 

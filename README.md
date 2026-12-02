@@ -4,7 +4,7 @@
 
 - 仓库：https://github.com/maozuxiao/mc-tool
 - 技术栈：Electron 33 + electron-vite + React 18 + TypeScript + Zustand，UI 组件库 [`animal-island-ui`](https://www.npmjs.com/package/animal-island-ui)；AI 面板里的操作类小图标用 [`naive-icons`](https://www.npmjs.com/package/naive-icons)（同为手绘 naive 风，按需引 `svg/*.svg?raw` 并改色跟随主题，见 `src/renderer/src/components/NaiveIcon.tsx`）
-- 当前版本：`1.0.79`（2026-11-30 发布，`package.json` 的 `version` 为准；完整改动见 `MC Tool Release Notes.md`）
+- 当前版本：`1.0.80`（2026-12-02 发布，`package.json` 的 `version` 为准；完整改动见 `MC Tool Release Notes.md`）
 
 ---
 
@@ -211,6 +211,7 @@
 - **1.0.77 AI 图片与表格输出体验**：① **贴图不再触发 file_read 误报错**：图片已作为图片消息发给模型，但附件路径提示误导模型又去调 `file_read` 读出 `UNSUPPORTED_FORMAT` 错误卡片 —— 现在路径提示按「图片 / 普通文件」分流，图片明确「直接看图、禁止用文件读取工具」，工具描述同步声明边界，并在工具分发前兜底拦截图片路径（命中返回 `IMAGE_USE_VISION` 指引，不启动子进程）；普通文件读取方式不变。② **表格保真输出**：系统提示新增统一规则，设备号 / 车牌 / 料号等标识符按原文输出、不包反引号，不改写表头与分隔符，单元格内竖线用 Markdown 转义，不再输出「防误译说明」或主动追问要不要纯文本版（三种模式共用一套规则）。③ **工具错误摘要换行**：折叠卡标题的长错误文案不再被单行省略号截断，改为自然换行、图标与耗时顶部对齐，完整显示失败原因。
 - **1.0.78 图片复制与界面对齐**：① **AI 回复里的图片可右键复制**：对话气泡与全屏预览里的图片右键弹出「复制图片」，支持 dataUrl（粘贴截图）/ http(s)（带鉴权的知识库链接，走主进程会话 fetch）/ file 三种来源，20MB 上限；失败走暖米色提示，中英双语。② **工具卡复制按钮不再遮挡代码**：关掉库 `<CodeBlock>` 的浮层按钮，复制改为代码块下方独立一行（复制完整 input+output），首行超长 JSON 横向滚动也不再被盖。③ **用户气泡附件 chip 垂直居中**：修正 `vertical-align`，发送后 chip 与同行文字齐平，与输入框内观感一致。
 - **1.0.79 前端安全与可访问性加固**：① **BOM 附件链接不再把服务端 HTML 直接注入页面**：改用 DOMPurify 白名单净化，只保留安全的 `<a href/target/rel>`，堵住潜在 XSS 面。② **登录二维码 token 不再写进控制台**：所有 `[QR]` 调试日志（含 token / chain / lck 片段）仅在开发环境输出，正式包完全静默。③ **Mermaid 图净化升级**：以 DOMPurify 的 SVG profile 替代自研白名单，覆盖 `foreignObject` / `<style>` / 动画等更广的攻击向量，mermaid 正常图形样式不受影响。④ **结果表支持键盘展开**：物料 / BOM 结果行可用 Enter / Space 展开详情，补 `aria-expanded` 与明显焦点框。⑤ **国际化文案不再残留旧语言**：登录失败 / 全局提示的 IPC 回调改为实时取当前语言，切换语言后提示即时更新；顺带收敛 `any` 类型（表格行、异常捕获、错误边界）并移除无意义的 `as any`。⑥ **列表虚拟化**：三张结果表与 AI 消息列表只渲染视口附近的行 / 气泡，长结果集和长会话不再卡顿；表格的粘性表头、列宽拖拽、键盘展开与消息流的自动跟随全部保持原样。⑦ **ChatPanel 拆分**：3303 行巨型文件拆为会话编排、消息渲染、共享工具三块，便于后续维护。
+- **1.0.80 C39 / C39B 替换料提醒**：AI 助手查物料 / 查 BOM 或用户提问里直接提到 C39 / C39B 旧料号时，主动提示对应新料号（C39 7 组 + C39B 5 组，共 12 组）。这批替换无截止日期，只提示「建议改用新料号」，不写截止日或锁 BOM 日期；原有 AD Plus2.0 切换提醒（含截止日）保持不变。
 - **物料查询：证据不足就不给业务结论（1.0.75 / #8）**：`mc_query` 成功结果统一带 `evidence`（`channel` / `queryString` / `scannedRows` / `matchCount` / `sampleHits`），一行都没解析到时附 `scanWarning`；只有 `resultCode:OK_EMPTY` + `verifiedTwice:true` + `matchCount===0` + 凭证齐备才允许说「无数据」，二次核验失败或证据不齐一律返回 `CONFLICT`（只能说「查询失败」）。搜索空结果也纳入二次核验；**写已有文件前**会弹差异摘要（目标文件 / 写入方式 / 内容预览 / 备份提示）要求确认，取消则不改动。
 - **会话记录框与主会话框等高（1.0.75）**：两列共用一个 grid 行高，主会话框却因多挂了通用 `.card` 背了 14px 下外边距，所以看起来比「会话记录」框短一截；把这一个 `margin-bottom` 归零即可，布局与滚动不变。
 - **目录与搜索**：`file_search` 支持正则（`--regex`）、文件名通配符（`*`/`?`）、按类型过滤（`--glob` / `--ext`），类似 FileLocatorPro 的保底检索。
@@ -459,9 +460,9 @@ npm run pack:all   # 全平台
 ```
 dist/
 ├─ latest.yml                            # 自动更新元数据
-├─ mc-material-query-setup-1.0.79.exe            # NSIS 安装包
-├─ mc-material-query-setup-1.0.79.exe.blockmap  # 增量更新块映射
-└─ mc-material-query-1.0.79.exe   # 便携版
+├─ mc-material-query-setup-1.0.80.exe            # NSIS 安装包
+├─ mc-material-query-setup-1.0.80.exe.blockmap  # 增量更新块映射
+└─ mc-material-query-1.0.80.exe   # 便携版
 ```
 
 > macOS 交叉编译在 Windows 上不可靠，DMG 请在 macOS 上打包。

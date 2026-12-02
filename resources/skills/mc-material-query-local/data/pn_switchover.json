@@ -1,7 +1,7 @@
 {
   "source": "[Urgent]AD_Plus2.0_128G eMMC Part Number Change Notice_260930【紧急】AD Plus2.0_128G eMMC 料号切换通知_260930.pdf",
-  "note": "料号切换 / 替代通知（本地静态参考，生命周期与库存仍以 MC 服务器查询为准）。items 里 old=切换前料号（deadline 之后一律不接单）、new=切换后料号。搜索/单查/BOM 命中任一侧都会自动附加 pn_switch 字段。",
-  "count": 9,
+  "note": "料号切换 / 替代通知（本地静态参考，生命周期与库存仍以 MC 服务器查询为准）。items 里 old=切换前/参考料号，new=切换后/新料号。搜索/单查/BOM 命中任一侧都会自动附加 pn_switch 字段；无 deadline 的通知只提示建议改用新料号。",
+  "count": 21,
   "notices": [
     {
       "id": "AD_PLUS2_0_128G_EMMC_20260930",
@@ -20,15 +20,78 @@
       "owner_zh": "货运产品线 郑泽涛 Frank（Trucking Industry, Zetao Zheng (Frank)）",
       "owner_en": "Trucking Industry - Zetao Zheng (Frank)",
       "items": [
-        { "old": "5154021100047", "new": "5154021100364", "version_zh": "双镜头", "version_en": "Dual-camera", "region_zh": "欧亚", "region_en": "Europe & Asia" },
-        { "old": "5154021100048", "new": "5154021100365", "version_zh": "双镜头", "version_en": "Dual-camera", "region_zh": "拉美、澳", "region_en": "LATAM & Australia" },
-        { "old": "5154021100049", "new": "5154021100366", "version_zh": "双镜头", "version_en": "Dual-camera", "region_zh": "北美", "region_en": "North America" },
-        { "old": "5154021100050", "new": "5154021100420", "version_zh": "双镜头", "version_en": "Dual-camera", "region_zh": "日本", "region_en": "Japan" },
-        { "old": "5154021100046", "new": "5154021100421", "version_zh": "双镜头", "version_en": "Dual-camera", "region_zh": "亚太北版", "region_en": "APAC North" },
-        { "old": "5154021100051", "new": "5154021100423", "version_zh": "单镜头", "version_en": "Single-camera", "region_zh": "欧亚", "region_en": "Europe & Asia" },
-        { "old": "5154021100052", "new": "5154021100424", "version_zh": "单镜头", "version_en": "Single-camera", "region_zh": "拉美、澳", "region_en": "LATAM & Australia" },
-        { "old": "5154021100054", "new": "5154021100425", "version_zh": "单镜头", "version_en": "Single-camera", "region_zh": "北美", "region_en": "North America" },
-        { "old": "5154021100053", "new": "5154021100422", "version_zh": "单镜头", "version_en": "Single-camera", "region_zh": "日本", "region_en": "Japan" }
+        {
+          "old": "5154021100047",
+          "new": "5154021100364",
+          "version_zh": "双镜头",
+          "version_en": "Dual-camera",
+          "region_zh": "欧亚",
+          "region_en": "Europe & Asia"
+        },
+        {
+          "old": "5154021100048",
+          "new": "5154021100365",
+          "version_zh": "双镜头",
+          "version_en": "Dual-camera",
+          "region_zh": "拉美、澳",
+          "region_en": "LATAM & Australia"
+        },
+        {
+          "old": "5154021100049",
+          "new": "5154021100366",
+          "version_zh": "双镜头",
+          "version_en": "Dual-camera",
+          "region_zh": "北美",
+          "region_en": "North America"
+        },
+        {
+          "old": "5154021100050",
+          "new": "5154021100420",
+          "version_zh": "双镜头",
+          "version_en": "Dual-camera",
+          "region_zh": "日本",
+          "region_en": "Japan"
+        },
+        {
+          "old": "5154021100046",
+          "new": "5154021100421",
+          "version_zh": "双镜头",
+          "version_en": "Dual-camera",
+          "region_zh": "亚太北版",
+          "region_en": "APAC North"
+        },
+        {
+          "old": "5154021100051",
+          "new": "5154021100423",
+          "version_zh": "单镜头",
+          "version_en": "Single-camera",
+          "region_zh": "欧亚",
+          "region_en": "Europe & Asia"
+        },
+        {
+          "old": "5154021100052",
+          "new": "5154021100424",
+          "version_zh": "单镜头",
+          "version_en": "Single-camera",
+          "region_zh": "拉美、澳",
+          "region_en": "LATAM & Australia"
+        },
+        {
+          "old": "5154021100054",
+          "new": "5154021100425",
+          "version_zh": "单镜头",
+          "version_en": "Single-camera",
+          "region_zh": "北美",
+          "region_en": "North America"
+        },
+        {
+          "old": "5154021100053",
+          "new": "5154021100422",
+          "version_zh": "单镜头",
+          "version_en": "Single-camera",
+          "region_zh": "日本",
+          "region_en": "Japan"
+        }
       ],
       "customized_pn_note_zh": "以上为标准料号；项目定制料号请走 OA 流程自行申请。",
       "customized_pn_note_en": "The above are standard P/Ns. For project-specific customized P/Ns, please apply through the OA process.",
@@ -38,6 +101,116 @@
         "subject_en": "AD Plus2.0 Part Number Change - Action Required by Oct 31, 2026",
         "body_en": "Dear Valued Partner,\nBecause of an industry-wide shortage of a key memory component, we are moving AD Plus2.0 to a new part number to keep your supply uninterrupted.\n\nPrevious P/N: [Previous P/N]\nNew P/N: [New P/N]\n\nThe new version keeps the same features and works the same way. It comes with built-in 128GB storage that supports video recording, and the two Micro SD card slots remain available if you need additional storage.\n\nPlease switch to the new part number now. Remaining stock of the previous part number is very limited and will be allocated case by case. October 31, 2026 is the final date for any orders of the previous part number.\n\nFor any questions, please contact your Streamax sales representative.\n\nBest regards,\n[Name / Streamax]"
       }
+    },
+    {
+      "id": "C39_C39B_REPLACEMENT_20261202",
+      "title_zh": "C39 / C39B 料号替换通知（旧料号建议改用新料号）",
+      "title_en": "C39 / C39B Part Number Replacement Notice (Use New P/N Instead of Old)",
+      "issued": "2026-12-02",
+      "reason_zh": "C39 / C39B 摄像机已由旧版方案切换为 V2.0 新方案，旧料号不再推荐用于新项目。",
+      "reason_en": "C39 / C39B cameras have moved to the V2.0 new solution; the old part numbers are no longer recommended for new projects.",
+      "change_zh": "旧料号为 IP959C39 / IP959C39B 系列（V1.1 / V1.2，FH8852V200+GC2053）；新料号为 C39 / C39B V2.0 系列（FH8852V310+GC2053），功能与用途保持一致。",
+      "change_en": "Old P/Ns are IP959C39 / IP959C39B series (V1.1 / V1.2, FH8852V200+GC2053); new P/Ns are C39 / C39B V2.0 series (FH8852V310+GC2053), with the same functions and usage.",
+      "requirement_zh": "涉及 C39 / C39B 老料号时，建议改用对应新料号报价、下单与备货；本通知未设定截止日期。",
+      "requirement_en": "For C39 / C39B old part numbers, use the corresponding new P/N for quotation, ordering and stocking. No deadline is set for this notice.",
+      "items": [
+        {
+          "old": "5152109100041",
+          "new": "5152251100007",
+          "version_zh": "C39",
+          "version_en": "C39",
+          "old_desc": "IP959C39|V1.2|V1.2|SVT-959C39-0B1N-UIR3.6mm-A|FH8852V200+GC2053|1080P|有红外|不带音频|无SD卡|3.6mm|PON供电|防水|6芯航空母头|黑色|无|说明英文|LOGO|带独立包装|通用|增加防松脱环",
+          "new_desc": "C39|V2.0|H76I1A0S0M3.6P2CO-G|E0001|FH8852V310+GC2053|1080P|有红外|不带音频|无SD卡|3.6mm|PON供电|防水|6芯航空母头|黑色|无|说明英文|LOGO|带独立包装|通用|增加防松脱环"
+        },
+        {
+          "old": "5152109100024",
+          "new": "5152251100006",
+          "version_zh": "C39",
+          "version_en": "C39",
+          "old_desc": "IP959C39|V1.2|SVT-959C39-0B1N-UIR3.6mm-A|FH8852V200+GC2053|1080P|有红外|不带音频|无SD卡|3.6mm|PON供电|防水|6芯航空母头|黑色|无|不带LOGO|带独立包装|通用|不带说明书|外壳不带X",
+          "new_desc": "C39|V2.0|H76I1A0S0M3.6P2CO-G|E0000|FH8852V310+GC2053|1080P|有红外|不带音频|无SD卡|3.6mm|PON供电|防水|6芯航空母头|黑色|无|不带LOGO|带独立包装|通用|不带说明书|外壳不带X"
+        },
+        {
+          "old": "5152109100026",
+          "new": "5152251100005",
+          "version_zh": "C39",
+          "version_en": "C39",
+          "old_desc": "IP959C39|V1.2|SVT-959C39-0B1N-UU2.8mm-A|FH8852V200+GC2053|1080P|无红外|不带音频|无SD卡|2.8mm|PON供电|6芯航空头|0.5米|黑色|无|不带LOGO|带独立包装|通用|外壳不带X",
+          "new_desc": "C39|V2.0|H76I1A0S0M2.8P2CO-G|E0000|FH8852V310+GC2053|1080P|无红外|不带音频|无SD卡|2.8mm|PON供电|防水|6芯航空母头|黑色|无|不带LOGO|带独立包装|通用|外壳不带X"
+        },
+        {
+          "old": "5152109100036",
+          "new": "5152251100004",
+          "version_zh": "C39",
+          "version_en": "C39",
+          "old_desc": "IP959C39|V1.2|SVT-959C39-0B1N-WIR2.8mm-A|无|FH8852V200+GC2053|1080P|有红外|不带音频|无SD卡|2.8mm|PON供电|6芯航空头|0.5米|黑色|无|不带LOGO|带独立包装|通用|外壳不带X",
+          "new_desc": "C39|V2.0|H76I1A0S0M2.8P2CO-G|E0000|FH8852V310+GC2053|1080P|带红外|不带音频|无SD卡|2.8mm|PON供电|防水|6芯航空母头|黑色|无|不带LOGO|带独立包装|通用|外壳不带X"
+        },
+        {
+          "old": "5152109100040",
+          "new": "5152251100008",
+          "version_zh": "C39",
+          "version_en": "C39",
+          "old_desc": "IP959C39|V1.2|V1.2|SVT-959C39-0B1N-WIR2.8mm-A|无|FH8852V200+GC2053|1080P|有红外|不带音频|无SD卡|2.8mm|PON供电|6芯航空头|黑色|无|说明英文|LOGO|带独立包装|通用|增加防松脱环",
+          "new_desc": "C39|V2.0|H76I1A0S0M2.8P2CO-G|E0001|FH8852V310+GC2053|1080P|带红外|不带音频|无SD卡|2.8mm|PON供电|防水|6芯航空母头|黑色|无|说明英文|LOGO|带独立包装|通用|增加防松脱环"
+        },
+        {
+          "old": "5152109100018",
+          "new": "5152251100009",
+          "version_zh": "C39",
+          "version_en": "C39",
+          "old_desc": "IP959C39|V1.2|SVT-959C39-0B1N-UIR3.6mm-A|FH8852V200+GC2053|1080P|有红外|不带音频|无SD卡|3.6mm|PON供电|车外防水RJ45尾线|黑色|无|说明英文|LOGO|带独立包装|通用",
+          "new_desc": "C39|V2.0|H76I1A0S0M3.6P2CO-G|E0001|FH8852V310+GC2053|1080P|有红外|不带音频|无SD卡|3.6mm|PON供电|车外防水RJ45尾线|黑色|无|说明英文|LOGO|带独立包装|通用"
+        },
+        {
+          "old": "5152109100017",
+          "new": "5152251100003",
+          "version_zh": "C39",
+          "version_en": "C39",
+          "old_desc": "IP959C39|V1.1|SVT-959C39-0B1N-UIR2.2mm-A|FH8852V200+GC2053|1080P|有红外|不带音频|无SD卡|2.2mm|PON供电|6芯航空头|0.5米|黑色|无|不带LOGO|带独立包装|通用|无说明书|外壳不带X",
+          "new_desc": "C39|V2.0|H76I1A0S0M2.2P2CO-G|E0000|FH8852V310+GC2053|1080P|有红外|不带音频|无SD卡|2.2mm|PON供电|0.5米圆形6芯航空母头|黑色|正装|不带LOGO|带独立包装|通用|外壳不带X"
+        },
+        {
+          "old": "5152111100009",
+          "new": "5152249100005",
+          "version_zh": "C39B",
+          "version_en": "C39B",
+          "old_desc": "IP959C39B|V1.1|SVT-959C39B-1BAN-AIR2.2mm-A|无|FH8852V200+GC2053|1080P|有红外|带音频|无SD卡|2.2mm|PON供电|RJ45接口|黑色|无|说明英文|LOGO|带独立包装|通用|标贴带CE",
+          "new_desc": "C39B|V2.0|H76I1A1S0M2.2P2CO-G|E0001|FH8852V310+GC2053|1080P|有红外|带音频|无SD卡|2.2mm|PON供电|RJ45接口|黑色|吊装|说明英文|LOGO|带独立包装|通用|标贴带CE"
+        },
+        {
+          "old": "5152111100008",
+          "new": "5152249100006",
+          "version_zh": "C39B",
+          "version_en": "C39B",
+          "old_desc": "IP959C39B|V1.1|SVT-959C39B-1BAN-AIR2.2mm-A|无|FH8852V200+GC2053|1080P|有红外|带音频|无SD卡|2.2mm|PON供电|6芯航空头|黑色|无|说明英文|LOGO|带独立包装|通用|标贴带CE",
+          "new_desc": "C39B|V2.0|H76I1A1S0M2.2P2CO-G|E0001|FH8852V310+GC2053|1080P|有红外|带音频|无SD卡|2.2mm|PON供电|6芯航空母头|黑色|吊装|说明英文|LOGO|带独立包装|通用|标贴带CE"
+        },
+        {
+          "old": "5152111100004",
+          "new": "5152249100003",
+          "version_zh": "C39B",
+          "version_en": "C39B",
+          "old_desc": "IP959C39B|V1.1|SVT-959C39B-1BAN-AIR2.2mm-A|无|FH8852V200+GC2053|1080P|有红外|带音频|无SD卡|2.2mm|PON供电|6芯航空头|黑色|无|不带LOGO|带独立包装|通用",
+          "new_desc": "C39B|V2.0|H76I1A1S0M2.2P2CO-G|E0000|FH8852V310+GC2053|1080P|有红外|带音频|无SD卡|2.2mm|PON供电|6芯航空母头|黑色|吊装|不带LOGO|带独立包装|通用|标贴带CE"
+        },
+        {
+          "old": "5152111100018",
+          "new": "5152249100004",
+          "version_zh": "C39B",
+          "version_en": "C39B",
+          "old_desc": "IP959C39B|V1.1|SVT-959C39B-0BAN-AIR2.2mm-A|无|FH8852V200+GC2053|1080P|有红外|带音频|无SD卡|2.2mm|PON供电|6PIN车载视频连接器|黑色|无|不带LOGO|带独立包装|通用",
+          "new_desc": "C39B|V2.0|H76I1A1S0M2.2P2CO-G|E0000|FH8852V310+GC2053|1080P|有红外|带音频|无SD卡|2.2mm|PON供电|6PIN车载视频连接器|黑色|吊装|不带LOGO|带独立包装|通用|标贴带CE"
+        },
+        {
+          "old": "5152111100024",
+          "new": "5152249100002",
+          "version_zh": "C39B",
+          "version_en": "C39B",
+          "old_desc": "IP959C39B|V1.1|V1.1|SVT-959C39B-1BAN-AIR2.8mm-A|无|FH8852V200+GC2053|1080P|有红外|带音频|无SD卡|2.8mm|PON供电|6芯航空头|黑色|吊装|不带LOGO|带独立包装|通用",
+          "new_desc": "C39B|V2.0|H76I1A1S0M2.8P2CO-G|E0000|FH8852V310+GC2053|1080P|有红外|带音频|无SD卡|2.8mm|PON供电|0.5米圆形6芯航空母头|黑色|吊装|不带LOGO|带独立包装|通用"
+        }
+      ]
     }
   ]
 }
