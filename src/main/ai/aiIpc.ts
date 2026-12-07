@@ -5,13 +5,16 @@ import { resolve } from 'path'
 import { AI_IPC } from '@shared/ai-types'
 import { listModels, testProvider, optimizePrompt, translateDescriptions, cancelTranslate } from './providerApi'
 import { listSkills, importSkillZip, importSkillDir, removeSkill } from './skillRegistry'
-import { listProviders, saveProvider, getSuggestedModels, getPreferences, savePreferences, addCustomProvider, deleteCustomProvider, resetProvider } from './providerStore'
+import {
+  listProviders, saveProvider, getSuggestedModels, getPreferences, getWriteLevel,
+  savePreferences, addCustomProvider, deleteCustomProvider, resetProvider
+} from './providerStore'
 import { dirBlockReason, makeAlias } from './rootGuard'
 import {
   createConversation, deleteConversation, getConversation,
   listConversations, renameConversation, setConversationSkills, setConversationMode
 } from './historyStore'
-import { sendMessage, stopMessage } from './chatService'
+import { sendMessage, stopMessage, aiLog } from './chatService'
 import { listPrompts, savePrompt, updatePrompt, deletePrompt } from './promptStore'
 import {
   listServers as listMcpServers,
@@ -55,6 +58,14 @@ export function registerAIIPC(): void {
     if (sel?.providerId) patch.lastProviderId = sel.providerId
     if (sel?.modelId !== undefined) patch.lastModelId = sel.modelId
     return savePreferences(patch)
+  })
+
+  /** 文件写入权限等级：全局偏好，变更写一行审计日志（不含路径/正文） */
+  ipcMain.handle(AI_IPC.SET_WRITE_LEVEL, (_e, level: unknown) => {
+    const old = getWriteLevel()
+    const next = savePreferences({ fileWriteLevel: level as any }).fileWriteLevel || 'default'
+    if (old !== next) aiLog(`[PERM] fileWriteLevel ${old} -> ${next}`)
+    return { ok: true, level: next }
   })
 
   ipcMain.handle(AI_IPC.SAVE_PROVIDER, (_e, input: any) => {

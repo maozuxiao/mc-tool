@@ -176,6 +176,8 @@ const mcApi = {
     // 1.0.75：切换服务商/模型即写回偏好，翻译等功能才能跟随当前选择
     setCurrentSelection: (sel: { providerId?: string; modelId?: string }) =>
       ipcRenderer.invoke(AI_IPC.SET_CURRENT_SELECTION, sel),
+    setWriteLevel: (level: 'default' | 'auto' | 'full') =>
+      ipcRenderer.invoke(AI_IPC.SET_WRITE_LEVEL, level),
     addCustomProvider: (input: any) => ipcRenderer.invoke(AI_IPC.ADD_CUSTOM_PROVIDER, input),
     deleteCustomProvider: (id: string) => ipcRenderer.invoke(AI_IPC.DELETE_CUSTOM_PROVIDER, id),
     resetProvider: (id: string) => ipcRenderer.invoke(AI_IPC.RESET_PROVIDER, id),

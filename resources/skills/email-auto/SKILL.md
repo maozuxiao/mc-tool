@@ -52,7 +52,8 @@ description: 读取并分析本机登录的 Outlook（Exchange Online）工作�
 | `mail_auth` | 授权状态 / 开始授权 / 登出 | `action`: `status`(默认) / `start` / `logout` |
 | `mail_config` | 读取或修改配置 | 不传 `set` 即读取；`set` 传对象做局部覆盖 |
 | `mail_search` | 按时间/未读/关键字检索邮件 | `days`(默认 7，0=不限)、`count`(默认 20，上限 50)、`unreadOnly`、`keyword`、`from`、`skip` |
-| `mail_read` | 读取单封邮件正文与附件名 | `id`(必填)、`maxChars`(默认 6000) |
+| `mail_read` | 读取单封邮件正文与附件元数据（名/大小/id/是否内嵌） | `id`(必填)、`maxChars`(默认 6000) |
+| `mail_attachment_download` | 把附件下载到本机附件目录（不改邮件、不发送） | `id`(必填)、`attachmentIds`、`includeInline`、`maxBytes`、`dir` |
 | `mail_draft_save` | 把回复写入草稿箱（不发送） | `replyToId`、`body`、`to`/`cc`、`includeQuote`、`dryRun`、`useDingtalk` |
 | `mail_drafts_list` | 回读最近草稿（核对是否写对） | `count`(默认 5) |
 
@@ -60,6 +61,8 @@ description: 读取并分析本机登录的 Outlook（Exchange Online）工作�
 - `mail_search` 返回的 `items[]` 每条带 `id`（后续 `mail_read` / `mail_draft_save` 用它）、`subject`、`from`、`receivedAt`（本地时区）、`isRead`、`hasAttachments`、`preview`。
 - 结果有 `hasMore: true` 时，用 `skip` 翻页，**不要**改用 `days` 猜。
 - `mail_read` 的 `body` 已去 HTML 标签、压缩空行；`truncated: true` 表示被截断，需要更多就用更大的 `maxChars` 重读，别假定后面没有内容。
+- `mail_read` 的 `attachments[]` 带 `id`、`name`、`size`、`contentType`、`isInline`、`contentId`；这里的 `id` 可直接传给 `mail_attachment_download` 的 `attachmentIds`。
+- `mail_attachment_download` 返回 `items[]`（含 `status`、`localPath`、`textPreview`、`reason`）；图片附件同时以 `_images` 直接给你看，不要说「看不到图」。正文/附件内容绝不写日志，工具也不会返回 base64。
 - `mail_draft_save` 返回 `formatOk`、`paragraphs`、`warnings`、`preview`。`formatOk: false` 必须按 `warnings` 改写后重写草稿（见第六节）。
 
 ## 四、分析流程（默认动作）
@@ -73,6 +76,14 @@ description: 读取并分析本机登录的 Outlook（Exchange Online）工作�
    - **待回复清单**（按紧急度 high→low）：发件人 · 事项类型 · 紧急度 · 建议动作 · 建议回复时限；
    - **无需处理**：一句话带过（通知类、系统邮件）。
 5. 时间一律按配置的显示时区呈现（`mail_config` 可查 `displayTimezone`），内部筛选按 UTC。
+
+### 附件处理（用户要看附件内容时）
+
+1. 先 `mail_read` 看 `attachments[]`：有 `hasAttachments` 不一定有可下载附件；内嵌图片（`isInline: true`）默认不下载。
+2. 调 `mail_attachment_download`，传邮件 `id`；只想下某几个就传 `attachmentIds`。默认单附件上限 10 MB、硬上限 50 MB。
+3. 图片附件会作为图片消息直接提供，请直接看图作答；文本/日志/PDF/Office 只回 `localPath` 与短预览，完整内容用 `read_local_file` 传 `filePath` 读取。
+4. `status` 为 `unsupported` 的是转发邮件、会议邀请或云盘链接等非普通文件附件，如实说明「请在 Outlook 里打开」，不要假装读过；`skipped` 表示超限未下载，`error` 看 `reason`。
+5. 下载只落本机附件目录，**不改动邮件、不发送、不新增权限**；不要把附件内容复述给无关方。
 
 ## 五、草稿流程（仅在用户明确要求时）
 

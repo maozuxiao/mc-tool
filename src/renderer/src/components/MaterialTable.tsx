@@ -1,4 +1,5 @@
 import { memo, useRef, useMemo, Fragment } from 'react'
+import { Icon as IconifyIcon } from '@iconify/react'
 import { useStore } from '../store'
 import { useColResize } from '../hooks/useColResize'
 import { useVirtualRows } from '../hooks/useVirtualRows'
@@ -101,12 +102,13 @@ export const MaterialTable = memo(function MaterialTable() {
     { k: 'ON_HAND_QTY', label: t('thStock'), w: 100, cls: 'td-qty', sort: true },
   ]
 
-  // 库没有排序箭头图标：用 Play 实心三角旋转表达升/降序（▲ / ▼），未排序时淡显
+  // Iconify 语义化排序箭头：升序 / 降序 / 未排序三种形态一眼可辨
   const sortIcon = (k: string) => {
     const dir = matSortKey !== k ? 'none' : matSortAsc ? 'asc' : 'desc'
+    const icon = dir === 'asc' ? 'lucide:arrow-up' : dir === 'desc' ? 'lucide:arrow-down' : 'lucide:chevrons-up-down'
     return (
       <span className={`sort-ico ${dir}`} aria-hidden="true">
-        <Icon name="Play" size={9} />
+        <IconifyIcon icon={icon} width={10} height={10} />
       </span>
     )
   }

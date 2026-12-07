@@ -214,6 +214,14 @@ export interface AIExtraRoot {
  */
 export type AIAgentMode = 'ask' | 'mc' | 'build'
 
+/**
+ * 文件写入权限等级（用户级全局偏好，独立于会话 mode）。
+ * - default：覆盖已有文件每次都弹写入确认（出厂默认）
+ * - auto：已授权目录内自动放行覆盖写入，仅高风险操作确认
+ * - full：跳过逐次确认与工作区授权，仍受 rootGuard 硬保护目录约束
+ */
+export type FileWriteLevel = 'default' | 'auto' | 'full'
+
 export interface AISendPayload {
   conversationId?: string
   // 渲染层为每次发送生成的 id。新会话在服务端落地前 conversationId 还是空的，
@@ -268,6 +276,8 @@ export const AI_IPC = {
   SAVE_PROVIDER: 'ai:save-provider',
   /** 1.0.75：AI 助手面板切换服务商/模型时同步当前选择（供物料查询页翻译等读取） */
   SET_CURRENT_SELECTION: 'ai:set-current-selection',
+  /** 用户级文件写入权限等级（default / auto / full） */
+  SET_WRITE_LEVEL: 'ai:set-write-level',
   LIST_MODELS: 'ai:list-models',
   TEST_PROVIDER: 'ai:test-provider',
   LIST_CONVERSATIONS: 'ai:list-conversations',

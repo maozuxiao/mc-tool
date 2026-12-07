@@ -13,6 +13,14 @@ const NEW_KEYS = [
   'writeConfirmLines', 'writeConfirmPreview', 'writeConfirmStartCol',
   'writeConfirmHeaderRow', 'writeConfirmBackup', 'writeCancelled',
   'writeModeUpdate', 'writeModeAppend', 'writeModeNewsSheet', 'writeModeOverwrite',
+  'writeLevelTitle', 'writeLevelDefaultShort', 'writeLevelDefault', 'writeLevelDefaultDesc',
+  'writeLevelAutoShort', 'writeLevelAuto', 'writeLevelAutoDesc',
+  'writeLevelFullShort', 'writeLevelFull', 'writeLevelFullDesc',
+  'writeLevelChanged', 'writeLevelFullConfirmTitle', 'writeLevelFullConfirmHint',
+  'writeDirBlocked', 'writeAuthCancelled',
+  'aiQuestionHistory', 'aiQuestionHistorySearch', 'aiQuestionHistoryAll',
+  'aiQuestionHistoryAttachment', 'aiQuestionHistoryImage', 'aiQuestionHistoryEmpty',
+  'aiQuestionHistoryNoMatch', 'aiQuestionHistoryJump', 'aiQuestionHistoryTruncated',
   'noDataTitle', 'noDataHint'
 ]
 

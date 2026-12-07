@@ -347,6 +347,13 @@ dist/
 >    **④ 版本一致性**：`package.json` / `package-lock.json`（两处）均为 `1.0.80`，`electron-builder.yml` 为 `1.0.80.0`；产物为 `mc-material-query-setup-1.0.80.exe`、便携版 `mc-material-query-1.0.80.exe`、`latest.yml` 与 `.blockmap`。
 >    **⑤ 自检**：`node --check mc_query.js` 通过、`npx tsc --noEmit` 0 错误、`npm test -- --run` 178 passed（13 文件）、`npm run build` 三端通过。
 
+> 68. **v1.0.81 发布收口（AI 助手体验与图标统一）**：
+>    **① 历史提问与附件**：输入区新增「历史提问」面板，支持当前会话提问的计数、搜索、按附件/图片筛选、点击回填复用与定位到原消息；邮件技能新增附件下载与本地阅读链路（图片多模态回灌，文本/PDF/Office 走 `read_local_file`），不发送邮件、不新增权限。
+>    **② 文件写入权限与会话切换**：新增 `default / auto / full` 三档权限，切换即生效、不再额外弹确认框，变更仅写本地审计日志；会话切换默认落到底部，改为 `useLayoutEffect` 在绘制前设置滚动位置，并加入渲染层消息缓存与 stale 失效，减少大附件/长会话切换卡顿。
+>    **③ 图标与交互细节**：下拉箭头统一为 Iconify `lucide:chevron-down`；视图切换 / 侧栏 / Markdown 编辑器 / 回到最新输出分别使用 `naive-icons` 的 `ConfigIcon` / `AiAgentIcon` / `BookOpenIcon` / `StrawberryIcon`，回到最新输出改为 easeInOutQuad 动画；技能名与历史提问左对齐，工具卡标题垂直居中，极小窗口允许主区滚动并压缩工具栏。
+>    **④ 版本一致性**：`package.json` / `package-lock.json`（两处）均为 `1.0.81`，`electron-builder.yml` 为 `1.0.81.0`；打包产物应为 `mc-material-query-setup-1.0.81.exe`、便携版 `mc-material-query-1.0.81.exe`、`latest.yml` 与 `.blockmap`。
+>    **⑤ 自检**：`npx tsc --noEmit` 0 错误、`npm test` 204 passed（16 文件，新增 `writePolicy.test.ts` / `historyQuestions.test.ts` 等）、`npm run build` 三端通过。
+
 ### 6. 发布到 GitHub Release
 
 需要一个有**仓库写权限**的 GitHub Token，二选一：

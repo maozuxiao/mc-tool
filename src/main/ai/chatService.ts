@@ -29,7 +29,7 @@ import {
  * 只记事件与状态，不记消息正文、不记 API Key。
  */
 const AI_LOG_PATH = join(app.getPath('userData'), 'debug-ai.log')
-function aiLog(msg: string): void {
+export function aiLog(msg: string): void {
   const line = `[${new Date().toISOString()}] ${msg}\n`
   try { appendFileSync(AI_LOG_PATH, line) } catch { /* 日志失败不影响对话 */ }
   console.log(line.trim())

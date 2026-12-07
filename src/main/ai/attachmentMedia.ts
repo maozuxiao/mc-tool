@@ -132,6 +132,76 @@ export function saveDownloadedAttachment(dir: string, id: string, name: string, 
   return p
 }
 
+/** 体积预检：Graph 给的 size 先行拦截，避免无谓下载 */
+export function withinAttachmentLimit(size: number, maxBytes = MAX_ATTACHMENT_BYTES): boolean {
+  const n = Number(size)
+  return Number.isFinite(n) && n >= 0 && n <= maxBytes
+}
+
+/** Graph `fileAttachment.contentBytes`（base64）→ Buffer；非法或超限返回 null */
+export function decodeBase64Attachment(contentBytes: unknown, maxBytes = MAX_ATTACHMENT_BYTES): Buffer | null {
+  if (typeof contentBytes !== 'string' || !contentBytes) return null
+  const compact = contentBytes.replace(/\s+/g, '')
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(compact)) return null
+  const buf = Buffer.from(compact, 'base64')
+  if (!buf.length || buf.length > maxBytes) return null
+  // 回编码校验：拒绝被裁剪过的 base64（否则落盘会得到损坏文件）
+  if (buf.toString('base64').replace(/=+$/, '') !== compact.replace(/=+$/, '')) return null
+  return buf
+}
+
+/** `GET .../attachments/{id}/$value` 的原始字节 → Buffer；超限返回 null */
+export function bufferFromAttachmentBytes(
+  bytes: ArrayBuffer | Uint8Array | Buffer,
+  maxBytes = MAX_ATTACHMENT_BYTES
+): Buffer | null {
+  let buf: Buffer
+  try {
+    buf = Buffer.isBuffer(bytes) ? bytes : bytes instanceof Uint8Array ? Buffer.from(bytes) : Buffer.from(bytes)
+  } catch {
+    return null
+  }
+  return buf.length <= maxBytes ? buf : null
+}
+
+export type MailAttachmentKind = 'file' | 'item' | 'reference' | 'unknown'
+
+/** Graph 附件的 @odata.type / attachmentType → 短类型 */
+export function mailAttachmentKind(a: any): MailAttachmentKind {
+  const raw = String(a?.attachmentType || a?.['@odata.type'] || 'file')
+  const short = raw.replace(/^#?microsoft\.graph\./i, '').replace(/attachment$/i, '').toLowerCase()
+  return short === 'file' || short === 'item' || short === 'reference' ? short : 'unknown'
+}
+
+/** 按指定 id 与「是否包含正文内嵌附件」过滤附件列表 */
+export function selectMailAttachments(
+  all: any[],
+  opts: { ids?: Set<string> | null; includeInline?: boolean } = {}
+): any[] {
+  const ids = opts.ids instanceof Set ? opts.ids : null
+  return (Array.isArray(all) ? all : []).filter(a => {
+    if (ids && !ids.has(String(a?.id || ''))) return false
+    if (!opts.includeInline && a?.isInline === true) return false
+    return true
+  })
+}
+
+/** 成功落盘的附件数（ok / cached 都算，单项失败不影响其它项） */
+export function mailAttachmentDownloadedCount(items: Array<{ status?: string }> | undefined): number {
+  return (Array.isArray(items) ? items : []).filter(i => i?.status === 'ok' || i?.status === 'cached').length
+}
+
+/** 下载失败 → 给用户看的简短原因（不携带附件内容 / 完整路径） */
+export function mailAttachmentErrorReason(err: any): string {
+  const code = String(err?.code || '')
+  const status = Number(err?.status) || 0
+  if (code === 'MAIL_AUTH_REQUIRED') return '邮箱授权已失效，请重新授权'
+  if (status === 403) return '邮箱服务拒绝读取该附件（403），请联系 IT'
+  if (status === 404) return '邮件或附件不存在（可能已删除或移动），请重新检索'
+  if (err?.name === 'AbortError' || /aborted/i.test(String(err?.message || ''))) return '已取消'
+  return String(err?.message || '下载失败').slice(0, 200)
+}
+
 /**
  * 读取本机文本文件（read_local_file 的纯函数部分）。
  * 只认文本类扩展名；二进制文档交给 file_read 技能，图片走视觉通道，避免把 base64 塞进上下文。

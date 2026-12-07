@@ -1,7 +1,11 @@
 import { app, dialog } from 'electron'
 import { tmpdir } from 'os'
 import { existsSync, statSync, unlinkSync, writeFileSync } from 'fs'
+import { basename, dirname, join } from 'path'
 import { tr } from './uiLang'
+import { getWriteLevel } from './providerStore'
+import { dirBlockReason } from './rootGuard'
+import { resolveWriteTarget, shouldConfirmWrite } from './writePolicy'
 
 /**
  * 1.0.75：AI 写已有文件前的确认请求。文案已由主进程 `uiLang` 翻译好，
@@ -20,7 +24,6 @@ let writeConfirmHandler: WriteConfirmHandler | null = null
 export function setWriteConfirmHandler(h: WriteConfirmHandler | null): void {
   writeConfirmHandler = h
 }
-import { join } from 'path'
 import {
   READ_LOCAL_FILE_TOOL_DEFINITION, readLocalTextFile
 } from './attachmentMedia'
@@ -49,6 +52,9 @@ import {
 import { cachedToolDefinitions, cachedToolNames, callTool as mcpCallTool, getMcpToolRoute, isMcpTool, setReservedNames } from './mcpClient'
 import { MAIL_TOOL_ENTRIES } from './emailSkill'
 import { JIRA_TOOL_ENTRIES } from './jiraSkill'
+
+export { resolveWriteTarget, shouldConfirmWrite } from './writePolicy'
+export type { WriteTargetInfo, WritePolicyAction } from './writePolicy'
 
 export interface OpenFolderResult {
   ok: boolean
@@ -174,9 +180,22 @@ const REGISTRY: Record<string, ToolEntry> = {
     run: async (input, ctx) => {
       const p = String(input?.path || '').trim()
       if (!p) return { ok: false, error: 'MISSING_ARG', message: '缺少 path 参数' }
+      // 权限策略必须基于解析后的绝对路径：别名 / ../ / 全角斜杠 / NBSP 都在此归一，
+      // 否则「看起来是新建、实际覆盖」会绕过确认（1.0.75 遗留缺口）。
+      const targetInfo = resolveWriteTarget(p, ctx.allowedRoots || [])
+      const target = targetInfo.path
+      if (!target) return { ok: false, error: 'BAD_PATH', message: '无法解析目标路径' }
+      const protectedReason = dirBlockReason(target)
+      if (protectedReason) {
+        return {
+          ok: false,
+          error: 'DIR_BLOCKED',
+          message: tr('writeDirBlocked', { reason: protectedReason })
+        }
+      }
       const content = String(input?.content ?? '')
       const tmp = join(tmpdir(), `mc-write-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.txt`)
-      const args = [p, '--content-file', tmp]
+      const args = [target, '--content-file', tmp]
       if (input?.append) args.push('--append')
       if (input?.update) args.push('--update')
       if (input?.newsheet && input.newsheet !== 'false' && input.newsheet !== 'False') {
@@ -201,21 +220,45 @@ const REGISTRY: Record<string, ToolEntry> = {
           // 不是合法 JSON 就原样交给脚本，由脚本照常报 BAD_JSON（错误信息更具体）
         }
       }
-      // 1.0.75 #8 P0-3：覆盖已有文件前，把「将改哪些内容、上一版还在不在」摆给用户确认。
-      // 新建文件不弹（没有可覆盖的内容）；脚本层本来就会生成 .bak 备份，这里一并告知。
-      if (existsSync(p)) {
-        // 1.0.75：文案走主进程 i18n，英文界面下不再中英混杂
+      // 覆盖已有文件前，把「将改哪些内容、上一版还在不在」摆给用户确认。
+      // 是否弹窗由用户级权限档位决定：default 每次确认 / auto 授权目录内自动 / full 全放行。
+      let inside = targetInfo.inside
+      let decision = shouldConfirmWrite({
+        exists: existsSync(target),
+        level: getWriteLevel(),
+        inside,
+        protected: false
+      })
+      if (decision.action === 'deny') {
+        return { ok: false, error: 'DIR_BLOCKED', message: tr('writeDirBlocked', { reason: 'PROTECTED' }) }
+      }
+      if (decision.action === 'authorize') {
+        // 目标在授权目录外：先走会话级 open_folder 确认；full 档 never reaches here.
+        const auth = ctx.requestRoot ? await ctx.requestRoot(dirname(target)) : null
+        if (!auth?.ok) {
+          return { ok: false, error: 'USER_CANCELLED', message: tr('writeAuthCancelled') }
+        }
+        inside = true
+        decision = shouldConfirmWrite({
+          exists: existsSync(target),
+          level: getWriteLevel(),
+          inside,
+          protected: false
+        })
+      }
+      if (decision.action === 'confirm') {
+        // 文案走主进程 i18n，英文界面下不再中英混杂
         const mode = input?.update ? tr('writeModeUpdate')
           : input?.append ? tr('writeModeAppend')
             : input?.newsheet ? tr('writeModeNewsSheet') : tr('writeModeOverwrite')
         let size = 0
-        try { size = statSync(p).size } catch { /* ignore */ }
+        try { size = statSync(target).size } catch { /* ignore */ }
         const lineCount = payload.split(/\r?\n/).filter(Boolean).length
         const ui: WriteConfirmPayload = {
           title: tr('writeConfirmTitle'),
-          message: tr('writeConfirmMsg', { name: p.split(/[\\/]/).pop() || p }),
+          message: tr('writeConfirmMsg', { name: basename(target) }),
           detail: [
-            tr('writeConfirmTarget', { p }),
+            tr('writeConfirmTarget', { p: target }),
             tr('writeConfirmExisting', { size }),
             tr('writeConfirmMode', { mode }),
             tr('writeConfirmLines', { lines: lineCount, chars: payload.length }),
@@ -228,8 +271,7 @@ const REGISTRY: Record<string, ToolEntry> = {
           okText: tr('writeConfirmOk'),
           cancelText: tr('writeConfirmCancel')
         }
-        // 1.0.75：优先走渲染层的库 Modal（与「关于 / 批量删除确认」同款暖米色风格）。
-        // 渲染层不可用时回退原生框，工具链不能因此丢功能；超时按「取消」处理，绝不误写。
+        // 优先走渲染层的库 Modal（同款暖米色风格）；渲染层不可用时回退原生框，超时按取消。
         let approved: boolean | null = writeConfirmHandler ? await writeConfirmHandler(ui) : null
         if (approved === null) {
           const r = await dialog.showMessageBox({
@@ -335,8 +377,11 @@ setReservedNames(Object.keys(REGISTRY))
 
 const SKILL_TOOLS: Record<string, string[]> = {
   'wjxt-file-download': ['wjxt_search', 'wjxt_download'],
-  // Outlook 工作邮箱助手（1.0.61）：授权 / 配置 / 检索 / 读取 / 写草稿 / 回读草稿
-  'email-auto': ['mail_auth', 'mail_config', 'mail_search', 'mail_read', 'mail_draft_save', 'mail_drafts_list'],
+  // Outlook 工作邮箱助手：授权 / 配置 / 检索 / 读取 / 附件下载 / 写草稿 / 回读草稿
+  'email-auto': [
+    'mail_auth', 'mail_config', 'mail_search', 'mail_read',
+    'mail_attachment_download', 'mail_draft_save', 'mail_drafts_list'
+  ],
   // Jira/JSM 工单助手（1.0.71）：配置 3 + 只读 8 + 写入 3。
   // 只在 build 模式且勾选该技能时下发 —— 写操作（建单/评论/流转）不能被物料或对话模式误触。
   'jira-jsm': [
@@ -444,6 +489,10 @@ function buildFileSummary(name: string, result: any): string {
         : `找到 ${result.total ?? 0} 封邮件`
     case 'mail_read':
       return `已读取「${String(result?.subject || '').slice(0, 24)}」${result?.truncated ? '（正文已截断）' : ''}`
+    case 'mail_attachment_download':
+      return result?.ok === false
+        ? `附件下载失败：${result?.error || result?.message || '未知错误'}`
+        : `已下载 ${result?.downloaded ?? 0}/${result?.returned ?? 0} 个附件${result?.note ? `（${String(result.note).slice(0, 24)}…）` : ''}`
     case 'mail_draft_save':
       if (result?.dryRun) return `排版自检：${result.paragraphs ?? 0} 段${result.formatOk ? '' : '（需改写）'}`
       return result?.formatOk

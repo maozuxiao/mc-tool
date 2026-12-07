@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Icon, Modal } from 'animal-island-ui'
+import { Icon as IconifyIcon } from '@iconify/react'
+import { Modal } from 'animal-island-ui'
 import { useStore } from '../../store'
 
 const MIN_SCALE = 0.2
@@ -148,7 +149,12 @@ export default function ImagePreviewModal() {
       aria-label={title}
       title={title}
     >
-      <Icon name="Play" size={14} className={delta > 0 ? '' : 'ai-rot-180'} />
+      <IconifyIcon
+        icon={delta > 0 ? 'lucide:chevron-right' : 'lucide:chevron-left'}
+        width={14}
+        height={14}
+        aria-hidden="true"
+      />
     </button>
   )
 

@@ -1,4 +1,5 @@
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react'
+import { Icon as IconifyIcon } from '@iconify/react'
 import { useStore } from '../store'
 import { Tabs, Button, Input, Icon, Tag, Switch, Background, Time, BackTop, Tooltip, Collapse } from 'animal-island-ui'
 import { McSelect } from './McSelect'
@@ -465,7 +466,7 @@ export function QueryPanel({ disabled }: { disabled: boolean }) {
                         <Background type={themeBackdrop(theme)} className="theme-summary__dot" />
                         <span className="theme-summary__text">{t(themePreset.labelKey)}</span>
                         <span className={`theme-arrow${themeOpen ? ' open' : ''}`}>
-                          <Icon name="Play" size={12} />
+                          <IconifyIcon icon="lucide:chevron-down" width={12} height={12} aria-hidden="true" />
                         </span>
                       </button>
                       {themeOpen && (

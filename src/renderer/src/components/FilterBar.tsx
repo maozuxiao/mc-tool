@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Icon as IconifyIcon } from '@iconify/react'
 import { useStore } from '../store'
 import { Input, Button, Icon } from 'animal-island-ui'
 import { translateLifecycle } from '@shared/i18n'
@@ -50,9 +51,8 @@ function LifecycleDropdown({
         }}
       >
         <span>{triggerLabel}</span>
-        {/* 库 Play 图标是实心三角，靠 CSS 旋转 90° 得到 ▼（展开时转回 ▶），
-            不再用「▼」字符 —— 字符箭头在不同字体下粗细/基线都不一致。 */}
-        <span className="lifecycle-arrow"><Icon name="Play" size={10} /></span>
+        {/* Iconify lucide:chevron-down：标准下拉箭头，展开时 CSS 翻转向上 */}
+        <span className="lifecycle-arrow"><IconifyIcon icon="lucide:chevron-down" width={11} height={11} aria-hidden="true" /></span>
       </div>
       {open && (
         <div className="lifecycle-panel">

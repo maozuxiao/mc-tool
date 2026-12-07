@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { Icon } from 'animal-island-ui'
+import { Icon as IconifyIcon } from '@iconify/react'
 
 export interface McSelectOption {
   key: string
@@ -202,7 +202,7 @@ export function McSelect({
         </span>
         {/* 展开三角：库 Play 图标（实心三角）旋转 90° 得到 ▼，展开时转回 ▶，
             与 .lifecycle-arrow 同一套做法，不再用「▼」字符（字体间粗细/基线不一致） */}
-        <span className="mc-select__arrow"><Icon name="Play" size={10} /></span>
+        <span className="mc-select__arrow"><IconifyIcon icon="lucide:chevron-down" width={11} height={11} aria-hidden="true" /></span>
       </div>
       {open && (
         <div

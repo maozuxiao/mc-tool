@@ -1,4 +1,5 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeSanitize from 'rehype-sanitize'
@@ -64,71 +65,105 @@ function InlineMessageContent({
 }
 
 /**
- * 附件 chip（输入区待发列表与消息气泡回显共用，1.0.43）。
+ * 附件 chip（消息回显共用；输入区是 ChatPanel 的命令式 DOM，不走这里）。
  *
- * 2026-10-30 改版：**图片不再用胶囊，改成方形缩略图卡片**（用户要求「粘贴的图片
- * 升级为内联样式」）。原因：20px 缩略图 + 文件名的小胶囊，贴两三张截图时几乎看不出
- * 内容，还得逐张悬停才分得清；而图片最有辨识度的信息就是它本身，应当直接以缩略图呈现。
- * 非图片附件（文本 / 本机文件）没有可视内容，继续用「图标 + 文件名 + 大小」的胶囊。
- *
- * 两种形态都保留**鼠标悬停（或键盘聚焦）时在上方浮出原图 + 文件名/大小**的能力
- * （见 `.ai-attach-preview`）；预览层 `pointer-events: none`，不会被它抢走 hover 造成闪烁。
+ * 2026-12-07 修复：消息列表用 transform 做行虚拟化，每条消息都是独立层叠上下文，
+ * 绝对定位的 `.ai-attach-preview` 无论 z-index 多高都会被下一条消息盖住。
+ * 现在预览层改为 `createPortal` 挂到 body + `position: fixed`（与输入区
+ * `.ai-inline-attach__tip` 同思路），彻底脱离虚拟化容器与滚动裁剪。
+ * `pointer-events: none` 保证不会抢走 hover 造成闪烁；原生 title 保留。
  */
 function AttachChip({ a, onRemove, preview = true }: {
   a: AIAttachment
   onRemove?: (id: string) => void
-  /**
-   * 是否显示悬停浮层（原图 / 完整路径）。
-   *
-   * 气泡里的内联 chip 关掉它：气泡本身是圆角小卡片，浮层会盖住上下几行文字
-   * （用户反馈「气泡显示被遮挡」）。气泡里保留原生 title，足够看全路径。
-   */
+  /** 是否显示悬停浮层（原图 / 完整路径） */
   preview?: boolean
 }) {
   const t = useStore(s => s.t)
   const isImg = a.kind === 'image' && !!a.dataUrl
-  // chip 本体只放文件名（2026-10-30 第二次调整：完整路径会把 chip 撑得很长），
-  // 完整路径与所在文件夹放进悬停浮层（.ai-attach-preview）与原生 title。
   const label = a.name
+  const chipRef = useRef<HTMLSpanElement | null>(null)
+  const [tipAt, setTipAt] = useState<{ left: number; top: number } | null>(null)
 
-  return (
-    // 气泡里的 chip（preview=false）连原生 title 也不给：那个白底系统浮层会盖住上下两行文字
-    <span className={`ai-attach-chip ${a.kind}`} title={preview ? (a.path || a.name) : undefined}>
-      {isImg
-        ? <img className="ai-attach-chip__thumb" src={a.dataUrl} alt="" draggable={false} />
-        : <Icon name={a.kind === 'text' ? 'Pencil' : 'File'} size={12} />}
-      <span className="ai-attach-chip__name">{label}</span>
-      {a.size ? <span className="ai-attach-chip__size">{humanSize(a.size)}</span> : null}
-      {a.truncated ? <span className="ai-attach-chip__warn">…</span> : null}
-      {onRemove && (
-        <button
-          type="button"
-          className="ai-attach-chip__remove"
-          title={t('delete')}
-          onClick={() => onRemove(a.id)}
-        ><Icon name="Close" size={11} /></button>
-      )}
-      {preview && (isImg ? (
-        <span className="ai-attach-preview">
+  const showTip = React.useCallback(() => {
+    if (!preview) return
+    const r = chipRef.current?.getBoundingClientRect()
+    if (!r) return
+    const left = Math.min(Math.max(8, r.left), Math.max(8, window.innerWidth - 308))
+    const tipH = isImg ? 320 : 140
+    const below = r.bottom + 8
+    const top = below + tipH <= window.innerHeight ? below : Math.max(8, r.top - tipH - 8)
+    setTipAt({ left, top })
+  }, [preview, isImg])
+
+  const hideTip = React.useCallback(() => setTipAt(null), [])
+
+  useEffect(() => {
+    if (!tipAt) return
+    const hide = () => setTipAt(null)
+    window.addEventListener('scroll', hide, true)
+    window.addEventListener('resize', hide)
+    return () => {
+      window.removeEventListener('scroll', hide, true)
+      window.removeEventListener('resize', hide)
+    }
+  }, [tipAt])
+
+  const tip = tipAt && preview ? (
+    <span
+      className="ai-attach-preview ai-attach-preview--portal"
+      style={{ left: tipAt.left, top: tipAt.top }}
+    >
+      {isImg ? (
+        <>
           <img src={a.dataUrl} alt={a.name} />
           <span className="ai-attach-preview__meta">
             <span className="ai-attach-preview__name">{a.name}</span>
             {a.size ? <span className="ai-attach-preview__size">{humanSize(a.size)}</span> : null}
           </span>
           {a.path ? <span className="ai-attach-preview__path">{a.path}</span> : null}
-        </span>
-      ) : a.path ? (
-        // 文本 / 本机文件没有可视内容，浮层就给完整路径（含所在文件夹）+ 大小
-        <span className="ai-attach-preview">
-          <span className="ai-attach-preview__path">{a.path}</span>
+        </>
+      ) : (
+        <>
+          {a.path ? <span className="ai-attach-preview__path">{a.path}</span> : null}
           {a.size ? (
             <span className="ai-attach-preview__meta">
               <span className="ai-attach-preview__size">{humanSize(a.size)}</span>
             </span>
           ) : null}
-        </span>
-      ) : null)}
+        </>
+      )}
     </span>
+  ) : null
+
+  return (
+    <>
+      <span
+        ref={chipRef}
+        className={`ai-attach-chip ${a.kind}`}
+        title={preview ? (a.path || a.name) : undefined}
+        onMouseEnter={showTip}
+        onMouseLeave={hideTip}
+        onFocus={showTip}
+        onBlur={hideTip}
+      >
+        {isImg
+          ? <img className="ai-attach-chip__thumb" src={a.dataUrl} alt="" draggable={false} />
+          : <Icon name={a.kind === 'text' ? 'Pencil' : 'File'} size={12} />}
+        <span className="ai-attach-chip__name">{label}</span>
+        {a.size ? <span className="ai-attach-chip__size">{humanSize(a.size)}</span> : null}
+        {a.truncated ? <span className="ai-attach-chip__warn">…</span> : null}
+        {onRemove && (
+          <button
+            type="button"
+            className="ai-attach-chip__remove"
+            title={t('delete')}
+            onClick={() => onRemove(a.id)}
+          ><Icon name="Close" size={11} /></button>
+        )}
+      </span>
+      {preview ? createPortal(tip, document.body) : null}
+    </>
   )
 }
 
@@ -430,13 +465,17 @@ function plainTextOf(children: any): string {
   return ''
 }
 
-export const MessageItem = memo(function MessageItem({ message, thinking, streaming, emptyHint, onContinue }: {
+export const MessageItem = memo(function MessageItem({
+  message, thinking, streaming, emptyHint, onContinue, highlighted
+}: {
   message: AIMessage
   thinking?: boolean
   /** 本条消息还在流式增长（只有最后一条会为 true）；Mermaid 图据此推迟渲染 */
   streaming?: boolean
   emptyHint?: 'stopped' | 'timeout'
   onContinue?: () => void
+  /** 历史提问面板「定位」后短暂高亮 */
+  highlighted?: boolean
 }) {
   const t = useStore(s => s.t)
   const [copied, setCopied] = useState(false)
@@ -514,7 +553,7 @@ export const MessageItem = memo(function MessageItem({ message, thinking, stream
   }
 
   return (
-    <div className={`ai-message ${message.role}`}>
+    <div className={`ai-message ${message.role}${highlighted ? ' is-highlighted' : ''}`}>
       <div className="ai-avatar">{message.role === 'user' ? t('aiRoleUser') : 'AI'}</div>
       <div className="ai-message-body">
         {/* 附件回显（1.0.43）：历史里也保留，追问时能对上「你说的是哪张图/哪个文件」。

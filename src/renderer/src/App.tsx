@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Background } from 'animal-island-ui'
+import { AiAgentIcon, ConfigIcon } from 'naive-icons'
 import { useStore } from './store'
 import { themeBackdrop } from './theme'
 import { LoginOverlay } from './components/LoginOverlay'
@@ -226,8 +227,14 @@ export function App() {
         </div>
       )}
       <div className="view-switch">
-        <button type="button" className={view === 'query' ? 'active' : ''} onClick={() => switchTo('query')}>{t('viewQuery')}</button>
-        <button type="button" className={view === 'ai' ? 'active' : ''} onClick={() => switchTo('ai')}>{t('viewAi')}</button>
+        <button type="button" className={view === 'query' ? 'active' : ''} onClick={() => switchTo('query')}>
+          <ConfigIcon size={16} className="view-switch__query-icon" />
+          <span>{t('viewQuery')}</span>
+        </button>
+        <button type="button" className={view === 'ai' ? 'active' : ''} onClick={() => switchTo('ai')}>
+          <AiAgentIcon size={16} className="view-switch__ai-icon" />
+          <span>{t('viewAi')}</span>
+        </button>
       </div>
       {/* 全局信息提示 / 写文件确认：与「批量删除确认」同款暖米色库 Modal，常驻于两个视图之外 */}
       <NoticeModal />

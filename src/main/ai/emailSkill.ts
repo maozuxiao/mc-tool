@@ -10,9 +10,11 @@
  * 与源技能逐条对齐的点：
  *   - `inReplyTo` / `references` 在该租户返回 400 UnableToDeserializePostBody → 去掉重投一次；
  *   - 回复正文的引用块必须保留（源技能因只取第一个 text/plain 分片而静默丢失过）。
- * 刻意不做：定时任务、dashboard、附件下载、自动发送。
+ * 刻意不做：定时任务、dashboard、自动发送。附件只下载到本机附件目录，
+ * 阅读继续走 read_local_file / 图片多模态回灌，不写回邮件。
  */
-import { shell } from 'electron'
+import { app, shell } from 'electron'
+import { join, resolve } from 'path'
 import {
   clearToken, configView, DEFAULT_CONFIG, emailLog, loadConfig, loadToken, maskMail,
   saveConfig, saveToken, type EmailConfig, type EmailToken
@@ -20,6 +22,14 @@ import {
 import {
   countHtmlStructure, normalizeReplyBody, previewBody, toHtml, toQuotedBlock
 } from './emailCompose'
+import {
+  MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_CONCURRENCY, MAX_ATTACHMENT_ITEMS,
+  MAX_IMAGE_BYTES, MAX_IMAGES_PER_TURN,
+  attachmentTextPreview, bufferFromAttachmentBytes, cachedAttachmentFile,
+  decodeBase64Attachment, isImageName, isInsideAttachDir, mailAttachmentErrorReason,
+  mailAttachmentDownloadedCount, mailAttachmentKind, mimeFromName,
+  saveDownloadedAttachment, selectMailAttachments, withinAttachmentLimit, type MediaImage
+} from './attachmentMedia'
 
 const GRAPH_BASE = 'https://graph.microsoft.com/v1.0'
 const LOGIN_BASE = 'https://login.microsoftonline.com'
@@ -403,6 +413,54 @@ async function graphRequestRaw(path: string, opts: GraphOpts = {}): Promise<stri
   return res.text
 }
 
+/** 取附件原始字节：`/attachments/{id}/$value` 是二进制，不能走 httpJson 的 res.text() */
+async function graphRequestBinary(path: string, opts: GraphOpts = {}): Promise<Buffer> {
+  const cfg = loadConfig()
+  let token = await ensureAccessToken(cfg)
+  const doCall = async (at: string): Promise<{ status: number; buf: Buffer; text: string }> => {
+    const ctrl = new AbortController()
+    let timedOut = false
+    const timer = setTimeout(() => { timedOut = true; ctrl.abort() }, opts.timeoutMs ?? 60_000)
+    const onAbort = (): void => ctrl.abort()
+    if (opts.signal) {
+      if (opts.signal.aborted) ctrl.abort()
+      else opts.signal.addEventListener('abort', onAbort, { once: true })
+    }
+    try {
+      const res = await fetch(`${GRAPH_BASE}${path}`, {
+        headers: { Authorization: `Bearer ${at}`, Accept: 'application/octet-stream' },
+        signal: ctrl.signal
+      })
+      if (!res.ok) return { status: res.status, buf: Buffer.alloc(0), text: (await res.text()).slice(0, 300) }
+      return { status: res.status, buf: Buffer.from(await res.arrayBuffer()), text: '' }
+    } catch (e: any) {
+      if (opts.signal?.aborted) throw new Error('ABORTED')
+      if (timedOut) throw new MailHttpError(0, 'TIMEOUT', `附件下载超时（${Math.round((opts.timeoutMs ?? 60_000) / 1000)}s）`)
+      throw new MailHttpError(0, 'NETWORK', e?.message || String(e))
+    } finally {
+      clearTimeout(timer)
+      if (opts.signal) opts.signal.removeEventListener('abort', onAbort)
+    }
+  }
+
+  let res = await doCall(token)
+  if (res.status === 401) {
+    token = await ensureAccessToken(cfg, true)
+    res = await doCall(token)
+  }
+  for (let attempt = 0; attempt < 2 && (res.status === 429 || res.status === 503); attempt++) {
+    const wait = Math.min(30, 3 * (attempt + 1)) * 1000
+    emailLog(`[graph] ${res.status} rate limited on attachment, retry after ${wait / 1000}s`)
+    await sleep(wait, opts.signal)
+    res = await doCall(token)
+  }
+  if (res.status >= 400) {
+    if (res.status === 401) throw new MailAuthRequired()
+    throw new MailHttpError(res.status, `HTTP_${res.status}`, res.text || `HTTP ${res.status}`)
+  }
+  return res.buf
+}
+
 /**
  * 从 MIME 原文里取 `text/html` 部分（1.0.63）。
  *
@@ -727,14 +785,22 @@ async function runMailRead(input: any, signal?: AbortSignal): Promise<any> {
   const text = isHtml ? htmlToText(rawBody) : rawBody.replace(/\r\n/g, '\n').trim()
   const truncated = text.length > maxChars
 
-  let attachments: Array<{ name: string; size: number; contentType: string }> = []
+  let attachments: Array<{
+    id: string; name: string; size: number; contentType: string; isInline: boolean; contentId?: string
+  }> = []
   if (json?.hasAttachments) {
     try {
-      const att = await graphRequest(`/me/messages/${encodeURIComponent(id)}/attachments?$select=name,size,contentType`, { signal })
+      const att = await graphRequest(
+        `/me/messages/${encodeURIComponent(id)}/attachments?$select=id,name,size,contentType,isInline,contentId`,
+        { signal }
+      )
       attachments = (att?.value || []).map((a: any) => ({
+        id: String(a.id || ''),
         name: String(a.name || ''),
         size: Number(a.size) || 0,
-        contentType: String(a.contentType || '')
+        contentType: String(a.contentType || ''),
+        isInline: a.isInline === true,
+        ...(a.contentId ? { contentId: String(a.contentId) } : {})
       }))
     } catch (e: any) {
       emailLog('[read] 附件列表获取失败：' + (e?.message || e))
@@ -760,6 +826,161 @@ async function runMailRead(input: any, signal?: AbortSignal): Promise<any> {
     conversationId: json?.conversationId,
     webLink: json?.webLink,
     ...(truncated ? { note: `正文共 ${text.length} 字符，已截断；需要更多请用 maxChars 重读` } : {})
+  }
+}
+
+// ── 工具：mail_attachment_download ───────────────────────
+interface MailAttachmentItem {
+  id: string
+  name: string
+  size: number
+  contentType: string
+  isInline: boolean
+  status: 'ok' | 'cached' | 'skipped' | 'unsupported' | 'error'
+  localPath?: string
+  textPreview?: string
+  reason?: string
+}
+
+function resolveAttachmentDir(dirInput: any, roots?: any[]): string {
+  const defaultDir = join(app.getPath('userData'), 'attachments')
+  const requested = String(dirInput || '').trim()
+  if (!requested) return defaultDir
+  const target = resolve(requested)
+  if (isInsideAttachDir(target, defaultDir)) return target
+  for (const r of roots || []) {
+    const rootPath = typeof r === 'string' ? r : (r as any)?.path
+    if (rootPath && isInsideAttachDir(target, String(rootPath))) return target
+  }
+  throw new Error('下载目录不在允许的工作区内；请省略 dir 使用默认附件目录，或先打开对应工作区')
+}
+
+async function runMailAttachmentDownload(input: any, ctx: any): Promise<any> {
+  const id = String(input?.id || '').trim()
+  if (!id) return { ok: false, error: 'MISSING_ID', message: '需要传邮件 id（来自 mail_search 的 items[].id）' }
+  const maxBytes = clampInt(input?.maxBytes, 10 * 1024 * 1024, 1024, MAX_ATTACHMENT_BYTES)
+  const includeInline = input?.includeInline === true
+  const attachmentIds: Set<string> | null = Array.isArray(input?.attachmentIds) && input.attachmentIds.length
+    ? new Set<string>(input.attachmentIds.map((x: any) => String(x)))
+    : null
+  const signal: AbortSignal | undefined = ctx?.signal
+  const defaultDir = join(app.getPath('userData'), 'attachments')
+  let dir: string
+  try {
+    dir = resolveAttachmentDir(input?.dir, ctx?.allowedRoots)
+  } catch (e: any) {
+    return { ok: false, error: 'BAD_DIR', message: e?.message || String(e) }
+  }
+
+  const json = await graphRequest(
+    `/me/messages/${encodeURIComponent(id)}/attachments?$select=id,name,size,contentType,isInline,contentId`,
+    { signal }
+  )
+  const all: any[] = Array.isArray(json?.value) ? json.value : []
+  const selected = selectMailAttachments(all, { ids: attachmentIds, includeInline })
+  const total = selected.length
+  const truncated = total > MAX_ATTACHMENT_ITEMS
+  const list = truncated ? selected.slice(0, MAX_ATTACHMENT_ITEMS) : selected
+  const items: MailAttachmentItem[] = new Array(list.length)
+  const images: MediaImage[] = []
+  const notes: string[] = []
+  let imageDirNoteAdded = false
+  if (truncated) {
+    notes.push(`共 ${total} 个附件，本次只处理前 ${MAX_ATTACHMENT_ITEMS} 个，可用 attachmentIds 指定其余附件`)
+  }
+
+  for (let i = 0; i < list.length; i += MAX_ATTACHMENT_CONCURRENCY) {
+    const batch = list.slice(i, i + MAX_ATTACHMENT_CONCURRENCY)
+    await Promise.all(batch.map(async (a, j) => {
+      const attId = String(a?.id || '')
+      const name = String(a?.name || 'attachment')
+      const size = Number(a?.size) || 0
+      const contentType = String(a?.contentType || '')
+      const isInline = a?.isInline === true
+      const base: MailAttachmentItem = { id: attId, name, size, contentType, isInline, status: 'error' }
+      const type = mailAttachmentKind(a)
+      if (type !== 'file') {
+        items[i + j] = {
+          ...base,
+          status: 'unsupported',
+          reason: `暂不支持 ${type} 类型附件（转发的邮件 / 会议邀请 / 云盘链接等），请在 Outlook 中打开`
+        }
+        return
+      }
+      if (!withinAttachmentLimit(size, maxBytes)) {
+        items[i + j] = {
+          ...base,
+          status: 'skipped',
+          reason: `附件 ${(size / 1048576).toFixed(2)} MB 超过本次上限 ${(maxBytes / 1048576).toFixed(2)} MB，未下载`
+        }
+        return
+      }
+      try {
+        let fromCache = true
+        let localPath = cachedAttachmentFile(dir, attId, name, size)
+        if (!localPath) {
+          fromCache = false
+          let buf: Buffer | null = null
+          try {
+            const meta = await graphRequest(
+              `/me/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attId)}?$select=contentBytes`,
+              { signal }
+            )
+            buf = decodeBase64Attachment(meta?.contentBytes, maxBytes)
+          } catch {
+            buf = null
+          }
+          if (!buf) {
+            const raw = await graphRequestBinary(
+              `/me/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attId)}/$value`,
+              { signal }
+            )
+            buf = bufferFromAttachmentBytes(raw, maxBytes)
+          }
+          if (!buf) throw new Error('附件内容缺失或超过体积上限')
+          localPath = saveDownloadedAttachment(dir, attId, name, buf)
+        }
+        const savedPath = localPath as string
+        const preview = attachmentTextPreview(savedPath, contentType, name) || undefined
+        if (isImageName(name, contentType) && size <= MAX_IMAGE_BYTES) {
+          // 多模态回灌只认 userData/attachments 内的路径（chatService 的安全边界）
+          if (isInsideAttachDir(savedPath, defaultDir)) {
+            if (images.length < MAX_IMAGES_PER_TURN) {
+              images.push({
+                path: savedPath,
+                name,
+                mime: contentType || mimeFromName(name) || 'image/png',
+                size
+              })
+            }
+          } else if (!imageDirNoteAdded) {
+            imageDirNoteAdded = true
+            notes.push('自定义目录下的图片未自动回灌，请用 localPath 在系统中打开')
+          }
+        }
+        items[i + j] = {
+          ...base,
+          status: fromCache ? 'cached' : 'ok',
+          localPath: savedPath,
+          textPreview: preview
+        }
+        emailLog(`[attachment] mail=${String(id).slice(0, 8)}… nameLen=${name.length} size=${size} status=${fromCache ? 'cached' : 'ok'}`)
+      } catch (e: any) {
+        items[i + j] = { ...base, status: 'error', reason: mailAttachmentErrorReason(e) }
+        emailLog(`[attachment] mail=${String(id).slice(0, 8)}… nameLen=${name.length} size=${size} status=error`)
+      }
+    }))
+  }
+
+  return {
+    ok: true,
+    id,
+    total,
+    returned: list.length,
+    downloaded: mailAttachmentDownloadedCount(items),
+    items,
+    ...(notes.length ? { note: notes.join('；') } : {}),
+    ...(images.length ? { _images: images } : {})
   }
 }
 
@@ -1079,12 +1300,42 @@ export const MAIL_READ_TOOL_DEFINITION = {
   type: 'function',
   function: {
     name: 'mail_read',
-    description: '读取单封邮件：正文（已去 HTML 标签）、收发件人、时间、附件名与大小。id 来自 mail_search。',
+    description: '读取单封邮件：正文（已去 HTML 标签）、收发件人、时间、附件名/大小/id/是否内嵌。id 来自 mail_search。',
     parameters: {
       type: 'object',
       properties: {
         id: { type: 'string', description: '邮件 id' },
         maxChars: { type: 'number', description: '正文最大字符数，默认 6000' }
+      },
+      required: ['id']
+    }
+  }
+}
+
+export const MAIL_ATTACHMENT_DOWNLOAD_TOOL_DEFINITION = {
+  type: 'function',
+  function: {
+    name: 'mail_attachment_download',
+    description:
+      '把指定邮件的附件下载到本机附件目录（不改动邮件、不发送）。图片附件会作为图片消息直接提供给你查看；' +
+      '文本/日志/PDF/Office 只回 localPath 与短预览，完整内容请用 read_local_file 传 filePath 读取。' +
+      '默认跳过正文内嵌图片；非普通文件附件（转发邮件、云盘链接）会单独标注 unsupported，不会静默丢失。' +
+      '绝不返回附件 base64 内容。id 来自 mail_search / mail_read 的邮件 id。',
+    parameters: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: '邮件 id（来自 mail_search 的 items[].id）' },
+        attachmentIds: {
+          type: 'array',
+          items: { type: 'string' },
+          description: '可选；不传则下载全部非内嵌的普通文件附件'
+        },
+        includeInline: { type: 'boolean', description: '是否包含正文内嵌图片，默认 false' },
+        maxBytes: { type: 'number', description: '单个附件字节上限，默认 10485760，最大 52428800' },
+        dir: {
+          type: 'string',
+          description: '可选下载目录；默认是用户数据目录下的 attachments，指定外部目录时必须在已打开的工作区内'
+        }
       },
       required: ['id']
     }
@@ -1135,6 +1386,10 @@ export const MAIL_TOOL_ENTRIES: Record<string, { definition: any; run: (input: a
   mail_config: { definition: MAIL_CONFIG_TOOL_DEFINITION, run: (input) => runMailConfig(input) },
   mail_search: { definition: MAIL_SEARCH_TOOL_DEFINITION, run: (input, ctx) => runMailSearch(input, ctx?.signal) },
   mail_read: { definition: MAIL_READ_TOOL_DEFINITION, run: (input, ctx) => runMailRead(input, ctx?.signal) },
+  mail_attachment_download: {
+    definition: MAIL_ATTACHMENT_DOWNLOAD_TOOL_DEFINITION,
+    run: (input, ctx) => runMailAttachmentDownload(input, ctx)
+  },
   mail_draft_save: { definition: MAIL_DRAFT_SAVE_TOOL_DEFINITION, run: (input, ctx) => runMailDraftSave(input, ctx?.signal) },
   mail_drafts_list: { definition: MAIL_DRAFTS_LIST_TOOL_DEFINITION, run: (input, ctx) => runMailDraftsList(input, ctx?.signal) }
 }

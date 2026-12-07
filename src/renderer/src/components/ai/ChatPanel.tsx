@@ -1,6 +1,11 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import type { AIAgentMode, AIAttachment, AIInlineMark, AIConversation, AIMessage, AIProviderConfig, AISkillInfo, AIToolRun, SavedPrompt, AIProtocol } from '@shared/ai-types'
+import { Icon as IconifyIcon } from '@iconify/react'
+import { AiAgentIcon, BookOpenIcon, StrawberryIcon } from 'naive-icons'
+import type {
+  AIAgentMode, AIAttachment, AIInlineMark, AIConversation, AIMessage, AIProviderConfig,
+  AISkillInfo, AIToolRun, SavedPrompt, AIProtocol, FileWriteLevel
+} from '@shared/ai-types'
 import { AI_PROTOCOL_LABELS, skillKey } from '@shared/ai-types'
 import { OA_ORIGIN } from '@shared/constants'
 import { useStore } from '../../store'
@@ -13,7 +18,10 @@ import { NaiveIcon } from '../NaiveIcon'
 import { McSelect } from '../McSelect'
 import { McpModal } from './McpModal'
 import { MessageItem } from './MessageItem'
-import { CLIP_TYPE, type ClipPayload, humanSize } from './chatPanelShared'
+import {
+  CLIP_TYPE, type ClipPayload, humanSize,
+  filterHistoryQuestions, type HistoryQuestion, type HistoryQuestionFilter
+} from './chatPanelShared'
 // 内联附件的纯逻辑（去重 / 按光标插入 / 结构快照 / 撤回恢复），见该文件顶部说明
 import {
   collapseBatch,
@@ -40,6 +48,7 @@ interface ProviderBundle {
     lastModelId?: string
     workspaceRoot?: string
     extraRoots?: { alias: string; path: string }[]
+    fileWriteLevel?: FileWriteLevel
   }
 }
 
@@ -87,6 +96,14 @@ const MODE_META: Record<AIAgentMode, { icon: string; labelKey: string; descKey: 
   ask: { icon: 'Chat', labelKey: 'aiModeAsk', descKey: 'aiModeAskDesc' },
   mc: { icon: 'Search', labelKey: 'aiModeMc', descKey: 'aiModeMcDesc' },
   build: { icon: 'Code', labelKey: 'aiModeBuild', descKey: 'aiModeBuildDesc' }
+}
+
+/** 文件写入权限三档（参考 CodeBuddy 截图；sandbox 改述为本项目真实的授权目录） */
+const WRITE_LEVELS: FileWriteLevel[] = ['default', 'auto', 'full']
+const WRITE_LEVEL_META: Record<FileWriteLevel, { shortKey: string; nameKey: string; descKey: string; icon: string }> = {
+  default: { shortKey: 'writeLevelDefaultShort', nameKey: 'writeLevelDefault', descKey: 'writeLevelDefaultDesc', icon: 'Lock' },
+  auto: { shortKey: 'writeLevelAutoShort', nameKey: 'writeLevelAuto', descKey: 'writeLevelAutoDesc', icon: 'Check' },
+  full: { shortKey: 'writeLevelFullShort', nameKey: 'writeLevelFull', descKey: 'writeLevelFullDesc', icon: 'Star' }
 }
 
 /**
@@ -326,6 +343,19 @@ export function ChatPanel({ disabled }: Props) {
   const [modePanelOpen, setModePanelOpen] = useState(false)
   // 面板视口自适应（半窗口 / 缩放下不被右缘裁切、不遮设置按钮）；ref 兼作「点击外部关闭」的容器
   const modePanel = useViewportPanel(modePanelOpen, 320)
+  // ── 当前会话「历史提问」面板（1.0.81，参考 CodeBuddy）──
+  const [historyPanelOpen, setHistoryPanelOpen] = useState(false)
+  const historyPanel = useViewportPanel(historyPanelOpen, 370)
+  const [historyQuery, setHistoryQuery] = useState('')
+  const [historyFilter, setHistoryFilter] = useState<HistoryQuestionFilter>('all')
+  const [historyActive, setHistoryActive] = useState(0)
+  const historySearchRef = useRef<HTMLInputElement | null>(null)
+  const [highlightedIndex, setHighlightedIndex] = useState<number | null>(null)
+  const highlightTimerRef = useRef<number | null>(null)
+  // ── 文件写入权限等级（build 模式入口，用户级全局偏好）──
+  const [writeLevel, setWriteLevelState] = useState<FileWriteLevel>('default')
+  const [writeLevelPanelOpen, setWriteLevelPanelOpen] = useState(false)
+  const writeLevelPanel = useViewportPanel(writeLevelPanelOpen, 320)
   // ── 技能面板（仅 build 模式出现）──
   const [skills, setSkills] = useState<AISkillInfo[]>([])
   const [skillPanelOpen, setSkillPanelOpen] = useState(false)
@@ -389,6 +419,19 @@ export function ChatPanel({ disabled }: Props) {
     try { void window.mcApi.ai.setConvMode?.(convId, m) } catch { /* 忽略 */ }
   }, [])
 
+  /** 菜单选择后立即落盘；不再额外弹确认框，主进程负责审计日志（不含路径/正文） */
+  const chooseWriteLevel = useCallback((lv: FileWriteLevel) => {
+    setWriteLevelPanelOpen(false)
+    void (async () => {
+      try {
+        await window.mcApi.ai.setWriteLevel?.(lv)
+        setWriteLevelState(lv)
+      } catch (e: any) {
+        setNotice(e?.message || String(e))
+      }
+    })()
+  }, [])
+
   // 会话历史栏收起/展开：记住用户偏好，跨启动保留
   const [sideCollapsed, setSideCollapsed] = useState(() => {
     try { return localStorage.getItem('ai.sidebarCollapsed') === '1' } catch { return false }
@@ -422,17 +465,22 @@ export function ChatPanel({ disabled }: Props) {
   useEffect(() => {
     window.mcApi.ai.listSkills().then((r: AISkillInfo[]) => setSkills(r || [])).catch(() => { /* 读不到就当没有技能 */ })
   }, [])
-  // 模式下拉与技能面板：点击面板外收起（与提示词面板同一套交互）
+  // 模式 / 权限 / 历史提问 / 技能面板：点击面板外收起（与提示词面板同一套交互）
   useEffect(() => {
-    if (!modePanelOpen && !skillPanelOpen) return
+    if (!modePanelOpen && !writeLevelPanelOpen && !historyPanelOpen && !skillPanelOpen) return
     const onDocClick = (e: MouseEvent) => {
       const t2 = e.target as Node
       if (modePanel.ref.current && !modePanel.ref.current.contains(t2)) setModePanelOpen(false)
+      if (writeLevelPanel.ref.current && !writeLevelPanel.ref.current.contains(t2)) setWriteLevelPanelOpen(false)
+      if (historyPanel.ref.current && !historyPanel.ref.current.contains(t2)) setHistoryPanelOpen(false)
       if (skillPanelRef.current && !skillPanelRef.current.contains(t2)) setSkillPanelOpen(false)
     }
     document.addEventListener('mousedown', onDocClick)
     return () => document.removeEventListener('mousedown', onDocClick)
-  }, [modePanelOpen, skillPanelOpen, modePanel.ref])
+  }, [
+    modePanelOpen, writeLevelPanelOpen, historyPanelOpen, skillPanelOpen,
+    modePanel.ref, writeLevelPanel.ref, historyPanel.ref
+  ])
   useEffect(() => {
     if (!promptPanelOpen) return
     const onDocClick = (e: MouseEvent) => {
@@ -518,11 +566,22 @@ export function ChatPanel({ disabled }: Props) {
     overscan: 6,
   })
   const virtualMessages = messageVirtualizer.getVirtualItems()
+  // 历史提问列表：只取当前会话 user 消息，记录原数组下标供虚拟列表跳转
+  const historyQuestions: HistoryQuestion[] = useMemo(
+    () => filterHistoryQuestions(messages, historyQuery, historyFilter),
+    [messages, historyQuery, historyFilter]
+  )
   // 每次发送生成，新会话还没拿到 conversationId 时也能靠它取消
   const requestIdRef = useRef<string>('')
   // 切换会话时保存/恢复滚动位置，避免每次切回来都强制滚到最底部
   const scrollPositionsRef = useRef<Map<string, number>>(new Map())
   const pendingScrollRef = useRef<{ id: string | null }>({ id: null })
+  /**
+   * 会话消息缓存：切换会话时避免每次都从主进程结构化克隆整份历史（含附件 base64）。
+   * 正在生成 / 切走时仍在生成的会话会被标记 stale，下次打开重新取主进程最新结果。
+   */
+  const conversationCacheRef = useRef<Map<string, AIMessage[]>>(new Map())
+  const staleConversationsRef = useRef<Set<string>>(new Set())
 
   // 1.0.43：AI 输出时若已滚离底部，输入区上沿浮出「回到最新输出」按钮（参考 CodeBuddy）。
   // atBottom 用 state 驱动按钮显隐；阈值与下面的滚动跟随保持一致（80px），
@@ -530,6 +589,8 @@ export function ChatPanel({ disabled }: Props) {
   const [atBottom, setAtBottom] = useState(true)
   /** 用户主动发送时置 true：这一帧强制跟随到底部（哪怕他正翻着历史） */
   const forceFollowRef = useRef(false)
+  /** 「回到最新输出」的 rAF 动画句柄，重复点击时先取消上一段 */
+  const jumpAnimRef = useRef<number | null>(null)
   const syncAtBottom = useCallback(() => {
     const el = messagesRef.current
     if (!el) return
@@ -538,8 +599,26 @@ export function ChatPanel({ disabled }: Props) {
   const jumpToLatest = useCallback(() => {
     const el = messagesRef.current
     if (!el) return
-    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
-    setAtBottom(true)
+    if (jumpAnimRef.current !== null) window.cancelAnimationFrame(jumpAnimRef.current)
+    const start = el.scrollTop
+    const end = Math.max(0, el.scrollHeight - el.clientHeight)
+    const duration = 420
+    const begun = performance.now()
+    // 与 animal-island-ui <BackTop> 相同的 easeInOutQuad：起步柔和、收尾不生硬。
+    const step = (now: number): void => {
+      const t = Math.min((now - begun) / duration, 1)
+      const ease = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2
+      el.scrollTop = start + (end - start) * ease
+      if (t < 1) {
+        jumpAnimRef.current = window.requestAnimationFrame(step)
+      } else {
+        jumpAnimRef.current = null
+        // 虚拟化实测高度可能比 estimateSize 大，动画结束后再补一次保证到底
+        el.scrollTop = el.scrollHeight
+        setAtBottom(true)
+      }
+    }
+    jumpAnimRef.current = window.requestAnimationFrame(step)
   }, [])
   // 是否已完成「按上次配置初始化」：AI 配置是全局的，只恢复一次，
   // 之后切换会话不再改动 provider / model。
@@ -558,6 +637,10 @@ export function ChatPanel({ disabled }: Props) {
     flushDeltas()
     conversationIdRef.current = id
     setConversationId(id)
+    // 历史提问是「当前会话」视图：切会话时关闭并清空查询 / 高亮
+    setHistoryPanelOpen(false)
+    setHistoryQuery('')
+    setHighlightedIndex(null)
   }, [flushDeltas])
   const markStreaming = useCallback((id: string, on: boolean) => {
     setStreamingIds(prev => (on
@@ -575,6 +658,8 @@ export function ChatPanel({ disabled }: Props) {
     try {
       const data = await window.mcApi.ai.getProviders() as ProviderBundle
       setProviders(data)
+      const lv = data.preferences?.fileWriteLevel
+      if (lv === 'default' || lv === 'auto' || lv === 'full') setWriteLevelState(lv)
       if (!initializedRef.current && data.providers.length) {
         const prefId = data.preferences?.lastProviderId
         // 上次使用的服务商必须仍然在预设列表里（预设可能被改名/移除）
@@ -700,19 +785,47 @@ export function ChatPanel({ disabled }: Props) {
     }
   }, [providerId])  // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 消息变化时：
-  // - 切换会话后第一次渲染：恢复该会话上次保存的滚动位置，没有则保持在顶部
-  //   （避免每次切回来都自动滚到最底部）。
-  // - 普通流式 / 发送消息：自动滚到最底部。
-  useEffect(() => {
+  // 切换会话的滚动恢复必须放在 layout 阶段：useEffect 会先绘制一帧顶部再跳到底部，
+  // 视觉上就是「切会话卡一下」。useLayoutEffect 在浏览器绘制前就把 scrollTop 设好。
+  const skipNextAutoScrollRef = useRef(false)
+  useLayoutEffect(() => {
     const el = messagesRef.current
-    if (pendingScrollRef.current.id && el) {
-      const saved = scrollPositionsRef.current.get(pendingScrollRef.current.id)
-      el.scrollTop = saved ?? 0
-      pendingScrollRef.current.id = null
-      syncAtBottom()
+    const pendingId = pendingScrollRef.current.id
+    if (!pendingId || !el) return
+    const saved = scrollPositionsRef.current.get(pendingId)
+    const firstOpen = saved === undefined
+    el.scrollTop = saved ?? el.scrollHeight
+    pendingScrollRef.current.id = null
+    // 告诉下面的普通消息 effect：这次 messages 变化是「切会话」，别再做平滑滚动
+    skipNextAutoScrollRef.current = true
+    if (firstOpen) {
+      // 虚拟化高度是估算值，下一帧实测后再补一次；只改 scrollTop，不再触发整棵消息树平滑滚动
+      window.requestAnimationFrame(() => {
+        const cur = messagesRef.current
+        if (!cur) return
+        cur.scrollTop = cur.scrollHeight
+        setAtBottom(true)
+      })
+    } else {
+      setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 80)
+    }
+  }, [messages])
+
+  // 当前会话的消息一旦变化就更新缓存；生成结束后顺便清除 stale 标记
+  useEffect(() => {
+    const id = conversationIdRef.current
+    if (!id) return
+    conversationCacheRef.current.set(id, messages)
+    if (!streamingIdsRef.current.includes(id)) staleConversationsRef.current.delete(id)
+  }, [messages])
+
+  // 消息变化时：普通流式 / 发送消息自动滚到最底部（切会话已由上面的 layout effect 处理）
+  useEffect(() => {
+    if (skipNextAutoScrollRef.current) {
+      skipNextAutoScrollRef.current = false
       return
     }
+    const el = messagesRef.current
     // 1.0.42 性能优化：流式期间 messages 每帧都在变，此前每次都重新触发一次
     // scrollIntoView({ behavior:'smooth' })——滚动动画互相打断，观感上就是整页在抖，
     // 且每帧都要跑一遍布局。现改为：流式时直接设置 scrollTop（无动画），
@@ -781,11 +894,26 @@ export function ChatPanel({ disabled }: Props) {
 
   const openConversation = async (id: string) => {
     try {
-      // 切走前保存当前会话的滚动位置
-      if (conversationIdRef.current && messagesRef.current) {
-        scrollPositionsRef.current.set(conversationIdRef.current, messagesRef.current.scrollTop)
+      const prevId = conversationIdRef.current
+      // 切走前保存滚动位置与当前消息；若它还在生成，标记下次必须回主进程取最新结果
+      if (prevId) {
+        if (messagesRef.current) scrollPositionsRef.current.set(prevId, messagesRef.current.scrollTop)
+        conversationCacheRef.current.set(prevId, messages)
+        if (streamingIdsRef.current.includes(prevId)) staleConversationsRef.current.add(prevId)
       }
-      const data: any = await window.mcApi.ai.getConversation(id)
+
+      const cached = conversationCacheRef.current.get(id)
+      const needFetch = !cached || staleConversationsRef.current.has(id) || streamingIdsRef.current.includes(id)
+      let data: any
+      if (needFetch) {
+        data = await window.mcApi.ai.getConversation(id)
+        conversationCacheRef.current.set(id, data.messages)
+        staleConversationsRef.current.delete(id)
+      } else {
+        // 命中缓存：省掉一次 IPC 结构化克隆，切会话明显更跟手
+        data = { conversation: conversations.find(c => c.id === id), messages: cached }
+      }
+
       setActiveConversation(id)
       setMessages(data.messages)
       // 恢复该会话上次的勾选（1.0.46）：只在内存里还没有这条会话的记录时用库里的值 ——
@@ -1188,6 +1316,105 @@ export function ChatPanel({ disabled }: Props) {
 
   /** 读当前编辑器正文（实现见 inlineAttach.readEditorText，chip 会被整块跳过） */
   const readText = () => readEditorText(editorRef.current)
+
+  // ── 历史提问：复用 / 定位（1.0.81）──────────────────────────────
+  /** 主点击：把旧提问回填编辑器；带附件的走 insertStructure，chip 不会丢 */
+  const reuseHistoryQuestion = useCallback((q: HistoryQuestion) => {
+    const m = q.message
+    const atts = Array.isArray(m.attachments) ? m.attachments : []
+    const ed = editorRef.current
+    if (ed && atts.length && m.inlineMarks?.length) {
+      ed.innerHTML = ''
+      insertStructure(
+        ed,
+        { text: String(m.content || ''), chips: m.inlineMarks.map(x => ({ at: x.at, id: x.id })) },
+        {
+          makeChip: id => {
+            const a = atts.find(x => x.id === id)
+            return a ? makeChipNode(a) : null
+          }
+        }
+      )
+      setAttachments(atts)
+      setInput(readEditorText(ed))
+      placeCaretAtEnd(ed)
+      ed.focus()
+    } else if (ed && atts.length) {
+      // 老消息没有 inlineMarks：附件统一追加到正文末尾，至少不丢
+      const text = String(m.content || '')
+      ed.innerHTML = ''
+      insertStructure(
+        ed,
+        { text, chips: atts.map(a => ({ at: text.length, id: a.id })) },
+        {
+          makeChip: id => {
+            const a = atts.find(x => x.id === id)
+            return a ? makeChipNode(a) : null
+          }
+        }
+      )
+      setAttachments(atts)
+      setInput(readEditorText(ed))
+      placeCaretAtEnd(ed)
+      ed.focus()
+    } else {
+      replaceEditorRef.current = true
+      setInput(String(m.content || ''))
+      setAttachments(atts)
+    }
+    setHistoryPanelOpen(false)
+  }, [makeChipNode, setInput])
+
+  /** 次级按钮：用数组下标定位到虚拟列表对应消息，并短暂高亮 */
+  const jumpToQuestion = useCallback((q: HistoryQuestion) => {
+    setHistoryPanelOpen(false)
+    setHighlightedIndex(q.index)
+    if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current)
+    highlightTimerRef.current = window.setTimeout(() => setHighlightedIndex(null), 1600)
+    messageVirtualizer.scrollToIndex(q.index, { align: 'center' })
+    // estimateSize=180 是估算值，measureElement 实测后再补一次，防止目标落在 overscan 窗口外
+    window.requestAnimationFrame(() => {
+      messageVirtualizer.scrollToIndex(q.index, { align: 'center' })
+      syncAtBottom()
+    })
+  }, [messageVirtualizer, syncAtBottom])
+
+  const onHistoryKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if ((e.nativeEvent as any).isComposing) return
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      setHistoryPanelOpen(false)
+      return
+    }
+    if (!historyQuestions.length) return
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      setHistoryActive(v => (v + 1) % historyQuestions.length)
+      return
+    }
+    if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      setHistoryActive(v => (v - 1 + historyQuestions.length) % historyQuestions.length)
+      return
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      reuseHistoryQuestion(historyQuestions[historyActive] || historyQuestions[0])
+    }
+  }
+
+  useEffect(() => {
+    if (historyActive >= historyQuestions.length) setHistoryActive(0)
+  }, [historyQuestions.length, historyActive])
+
+  useEffect(() => {
+    if (historyPanelOpen) window.requestAnimationFrame(() => historySearchRef.current?.focus())
+  }, [historyPanelOpen])
+
+  useEffect(() => () => {
+    if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current)
+    if (jumpAnimRef.current !== null) window.cancelAnimationFrame(jumpAnimRef.current)
+  }, [])
 
   // ── 撤回 / 重做（自有栈）───────────────────────────────────────
   // 为什么不用浏览器原生 undo：chip 是命令式插进 DOM 的，不在它的撤销栈里，
@@ -1683,6 +1910,9 @@ export function ChatPanel({ disabled }: Props) {
       }
       // 清掉该会话的草稿，避免内存里残留无主草稿
    setDrafts(prev => { const n = { ...prev }; delete n[id]; return n })
+      conversationCacheRef.current.delete(id)
+      staleConversationsRef.current.delete(id)
+      scrollPositionsRef.current.delete(id)
       refreshConversations()
     }
 
@@ -1750,6 +1980,8 @@ export function ChatPanel({ disabled }: Props) {
               if (id === conversationId) { setActiveConversation(null); setMessages([]) }
       setDrafts(prev => { const n = { ...prev }; delete n[id]; return n })
               scrollPositionsRef.current.delete(id)
+              conversationCacheRef.current.delete(id)
+              staleConversationsRef.current.delete(id)
               setSkillSel(prev => { if (!(id in prev)) return prev; const n = { ...prev }; delete n[id]; return n })
      }
           clearConvSel()
@@ -1799,9 +2031,19 @@ export function ChatPanel({ disabled }: Props) {
           >
             {isNarrow
               ? <Icon name="Close" size={13} />
-              : <Icon name="Play" size={12} className={sideCollapsed ? '' : 'ai-rot-180'} />}
+              : <IconifyIcon
+                  icon={sideCollapsed ? 'lucide:panel-left-open' : 'lucide:panel-left-close'}
+                  width={13}
+                  height={13}
+                  aria-hidden="true"
+                />}
           </button>
-          {(!sideCollapsed || isNarrow) && <span>{t('viewAi')}</span>}
+          {(!sideCollapsed || isNarrow) && (
+            <>
+              <AiAgentIcon size={16} className="ai-side-title-icon" />
+              <span>{t('viewAi')}</span>
+            </>
+          )}
           {/* 新对话统一用 26px 图标按钮：文字按钮在英文（AI Assistant + New chat）下会把标题挤到截断 */}
           <button
             type="button"
@@ -1901,7 +2143,8 @@ export function ChatPanel({ disabled }: Props) {
               className="ai-md-editor-btn"
               onClick={() => window.mcApi.openExternal(MD_EDITOR_URL)}
             >
-              {t('aiMdEditor')}
+              <BookOpenIcon size={13} className="ai-md-editor-icon" />
+              <span>{t('aiMdEditor')}</span>
             </Button>
           </Tooltip>
         </div>
@@ -1970,7 +2213,7 @@ export function ChatPanel({ disabled }: Props) {
             >
               <Icon name={MODE_META[mode].icon as any} size={14} />
               <span className="ai-mode-trigger__text">{t(MODE_META[mode].labelKey)}</span>
-              <span className="ai-mode-caret"><Icon name="Play" size={10} /></span>
+              <span className="ai-mode-caret"><IconifyIcon icon="lucide:chevron-down" width={11} height={11} aria-hidden="true" /></span>
             </button>
             {modePanelOpen && (
               <div
@@ -2003,6 +2246,51 @@ export function ChatPanel({ disabled }: Props) {
               </div>
             )}
           </div>
+          {/* 文件写入权限等级（仅 build 模式）：三档菜单与截图同构，选中项打勾 */}
+          {mode === 'build' && (
+            <div className="ai-write-level-picker" ref={writeLevelPanel.ref}>
+              <button
+                type="button"
+                className={`ai-mode-trigger ai-write-level-trigger ai-write-level-trigger--${writeLevel}${writeLevelPanelOpen ? ' open' : ''}`}
+                aria-haspopup="listbox"
+                aria-expanded={writeLevelPanelOpen}
+                aria-label={t('writeLevelTitle')}
+                title={t('writeLevelTitle')}
+                onClick={() => setWriteLevelPanelOpen(v => !v)}
+              >
+                <Icon name={WRITE_LEVEL_META[writeLevel].icon as any} size={14} />
+                <span className="ai-mode-trigger__text">{t(WRITE_LEVEL_META[writeLevel].shortKey)}</span>
+                <span className="ai-mode-caret"><IconifyIcon icon="lucide:chevron-down" width={11} height={11} aria-hidden="true" /></span>
+              </button>
+              {writeLevelPanelOpen && (
+                <div
+                  className="ai-mode-panel ai-write-level-panel"
+                  role="listbox"
+                  aria-label={t('writeLevelTitle')}
+                  style={writeLevelPanel.style ?? { visibility: 'hidden' }}
+                >
+                  {WRITE_LEVELS.map(lv => (
+                    <button
+                      key={lv}
+                      type="button"
+                      role="option"
+                      aria-selected={writeLevel === lv}
+                      className={`ai-mode-option${writeLevel === lv ? ' on' : ''}`}
+                      onMouseDown={e => e.preventDefault()}
+                      onClick={() => chooseWriteLevel(lv)}
+                    >
+                      <span className="ai-mode-option__icon"><Icon name={WRITE_LEVEL_META[lv].icon as any} size={16} /></span>
+                      <span className="ai-mode-option__body">
+                        <span className="ai-mode-option__name">{t(WRITE_LEVEL_META[lv].nameKey)}</span>
+                        <span className="ai-mode-option__desc">{t(WRITE_LEVEL_META[lv].descKey)}</span>
+                      </span>
+                      {writeLevel === lv && <span className="ai-mode-option__check"><Icon name="Check" size={14} /></span>}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           <Button type="primary" onClick={() => setShowSettings(v => !v)}>
             {showSettings ? t('aiCollapseSettings') : t('aiSettings')}
           </Button>
@@ -2078,6 +2366,7 @@ export function ChatPanel({ disabled }: Props) {
                     // 正在增长的这一条要标记出来：Mermaid 代码块在流式期间只显示源码，
                     // 否则每个 delta 都会拿半截语法去渲染，必然报错且白白重排（见 MermaidBlock）
                     streaming={streaming && i === messages.length - 1 && m.role === 'assistant'}
+                    highlighted={highlightedIndex === i}
                     emptyHint={emptyMsgHints[m.id]}
                     onContinue={onContinue}
                   />
@@ -2099,7 +2388,7 @@ export function ChatPanel({ disabled }: Props) {
               title={t('aiJumpLatest')}
               aria-label={t('aiJumpLatest')}
               onClick={jumpToLatest}
-            ><Icon name="Play" size={14} /></button>
+            ><StrawberryIcon size={64} className="ai-jump-strawberry" aria-hidden="true" /></button>
           )}
           {notice && <div className="ai-notice">{notice}</div>}
           {/* 增强提示词后给一次「撤销」机会：把原文还回来，避免误点后要重新敲 */}
@@ -2344,6 +2633,96 @@ export function ChatPanel({ disabled }: Props) {
           <div className="ai-composer-actions">
             <span className="ai-title">{title}</span>
             <div className="ai-composer-tools">
+              {/* 当前会话历史提问（1.0.81）：标题计数 + 搜索 + 筛选 + 复用 / 定位 */}
+              <div className="ai-history-q-picker" ref={historyPanel.ref}>
+                <Button
+                  onClick={() => setHistoryPanelOpen(v => !v)}
+                  disabled={disabled}
+                  title={t('aiQuestionHistory')}
+                >
+                  <Icon name="Chat" size={13} />
+                  <span>
+                    {t('aiQuestionHistory')}
+                    {messages.some(m => m.role === 'user')
+                      ? ` (${messages.filter(m => m.role === 'user').length})`
+                      : ''}
+                  </span>
+                </Button>
+                {historyPanelOpen && (
+                  <div
+                    className="ai-history-q-panel"
+                    style={historyPanel.style ?? { visibility: 'hidden' }}
+                  >
+                    <div className="ai-history-q-head">
+                      {t('aiQuestionHistory')} ({historyQuestions.length})
+                    </div>
+                    <div className="ai-skill-search ai-history-q-search">
+                      <Icon name="Search" size={12} />
+                      <input
+                        ref={historySearchRef}
+                        value={historyQuery}
+                        onChange={e => setHistoryQuery(e.target.value)}
+                        onKeyDown={onHistoryKeyDown}
+                        placeholder={t('aiQuestionHistorySearch')}
+                        spellCheck={false}
+                      />
+                      {historyQuery && (
+                        <button
+                          type="button"
+                          className="ai-skill-search__clear"
+                          title={t('aiSkillSearchClear')}
+                          onClick={() => setHistoryQuery('')}
+                        ><Icon name="Close" size={11} /></button>
+                      )}
+                    </div>
+                    <div className="ai-history-q-filters">
+                      {(['all', 'attachment', 'image'] as HistoryQuestionFilter[]).map(f => (
+                        <button
+                          key={f}
+                          type="button"
+                          className={`ai-history-q-filter${historyFilter === f ? ' on' : ''}`}
+                          onClick={() => setHistoryFilter(f)}
+                        >
+                          {t(f === 'all' ? 'aiQuestionHistoryAll' : f === 'attachment' ? 'aiQuestionHistoryAttachment' : 'aiQuestionHistoryImage')}
+                        </button>
+                      ))}
+                    </div>
+                    {!messages.some(m => m.role === 'user') ? (
+                      <div className="ai-history-q-empty">{t('aiQuestionHistoryEmpty')}</div>
+                    ) : historyQuestions.length === 0 ? (
+                      <div className="ai-history-q-empty">{t('aiQuestionHistoryNoMatch')}</div>
+                    ) : (
+                      <div className="ai-history-q-list">
+                        {historyQuestions.map((q, i) => (
+                          <div
+                            key={`${q.index}-${q.message.id}`}
+                            className={`ai-history-q-item${i === historyActive ? ' active' : ''}`}
+                          >
+                            <button
+                              type="button"
+                              className="ai-history-q-main"
+                              title={q.preview}
+                              onMouseEnter={() => setHistoryActive(i)}
+                              onClick={() => reuseHistoryQuestion(q)}
+                            >
+                              <span className="ai-history-q-text">{q.preview}</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="ai-history-q-jump"
+                              title={t('aiQuestionHistoryJump')}
+                              onClick={() => jumpToQuestion(q)}
+                            ><IconifyIcon icon="lucide:locate-fixed" width={12} height={12} aria-hidden="true" /></button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {messages.filter(m => m.role === 'user').length > 50 && (
+                      <div className="ai-history-q-hint">{t('aiQuestionHistoryTruncated')}</div>
+                    )}
+                  </div>
+                )}
+              </div>
               {/* 增强提示词：调用当前供应商把草稿改写成更明确的提示词（不自动发送，可撤销） */}
               <Button
                 onClick={enhancePrompt}

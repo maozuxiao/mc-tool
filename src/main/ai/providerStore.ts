@@ -1,7 +1,10 @@
 import { app, safeStorage } from 'electron'
-import { existsSync, readFileSync, writeFileSync } from 'fs'
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'fs'
 import { join } from 'path'
-import type { AIProviderConfig, AIProviderPreset, AddCustomProviderInput, AIProtocol } from '@shared/ai-types'
+import type {
+  AIProviderConfig, AIProviderPreset, AddCustomProviderInput, AIProtocol, FileWriteLevel
+} from '@shared/ai-types'
+import { normalizeFileWriteLevel } from './writePolicy'
 
 interface StoredProvider extends AIProviderConfig {
   encryptedApiKey?: string
@@ -21,6 +24,8 @@ export interface AIPreferences {
   workspaceRoot?: string
   /** 额外可访问目录白名单（工作区之外），跨启动持久化；会话内 open_folder 打开的目录不在此列 */
   extraRoots?: { alias: string; path: string }[]
+  /** 文件写入权限等级；缺省或非法值一律按 default 处理 */
+  fileWriteLevel?: FileWriteLevel
 }
 
 function readPrefs(): AIPreferences {
@@ -39,6 +44,27 @@ export function getPreferences(): AIPreferences {
   return readPrefs()
 }
 
+/** 非法值一律回落 default；避免损坏的偏好把用户带入宽松档位 */
+export function normalizeWriteLevel(v: unknown): FileWriteLevel {
+  return normalizeFileWriteLevel(v)
+}
+
+/** 读取并校验权限等级；非法值在 debug-ai.log 留一行 warn */
+export function getWriteLevel(): FileWriteLevel {
+  const raw = readPrefs().fileWriteLevel
+  if (raw === undefined) return 'default'
+  const level = normalizeWriteLevel(raw)
+  if (level !== raw) {
+    try {
+      appendFileSync(
+        join(app.getPath('userData'), 'debug-ai.log'),
+        `[${new Date().toISOString()}] [PERM] invalid fileWriteLevel=${String(raw).slice(0, 20)}, fallback default\n`
+      )
+    } catch { /* 日志失败不影响功能 */ }
+  }
+  return level
+}
+
 export function savePreferences(patch: AIPreferences): AIPreferences {
   const next = { ...readPrefs() }
   if (patch.lastProviderId) next.lastProviderId = patch.lastProviderId
@@ -49,6 +75,8 @@ export function savePreferences(patch: AIPreferences): AIPreferences {
   if (patch.workspaceRoot !== undefined) next.workspaceRoot = patch.workspaceRoot
   // extraRoots 用 undefined 判断：传 [] 表示清空白名单
   if (patch.extraRoots !== undefined) next.extraRoots = patch.extraRoots
+  // 权限等级非法值直接归一为 default，不把损坏值写回磁盘
+  if (patch.fileWriteLevel !== undefined) next.fileWriteLevel = normalizeWriteLevel(patch.fileWriteLevel)
   writePrefs(next)
   return next
 }

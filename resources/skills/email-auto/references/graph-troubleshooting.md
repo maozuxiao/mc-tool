@@ -59,8 +59,16 @@ GET /me/messages/{draftId}?$select=subject,body,toRecipients
 - `$search` 不能与 `$filter` / `$orderby` 同时使用；带关键字时先 `$search`，时间范围在本地过滤。
 - `$top` 上限 50（本工具限制），翻页用 `skip`，返回里的 `hasMore` 指示还有没有。
 - `bodyPreview` 只有前 255 字符，判断内容一定要 `mail_read`。
-- 附件只在 `mail_read` 里列名字与大小，不下载；用户需要文件时让他自己在 Outlook 里另存。
+- 附件元数据在 `mail_read` 的 `attachments[]` 里返回（含 `id`、`isInline`）；内容下载用 `mail_attachment_download`，落到用户数据目录的 `attachments/`，再用 `read_local_file` 读全文，图片直接作为图片消息提供。
 
-## 六、日志
+## 六、附件下载的几个坑
+
+- `GET /me/messages/{id}/attachments` 只列元数据；不要指望 `$select=attachments` 把大附件内联回来 —— 内联 `contentBytes` 有体积上限，且会把工具结果撑爆。
+- 普通文件附件优先 `GET /me/messages/{id}/attachments/{attId}?$select=contentBytes`；内容缺失或过大时回退 `GET /me/messages/{id}/attachments/{attId}/$value` 取原始字节。二进制响应不能按 UTF-8 文本读取。
+- `itemAttachment`（转发的邮件 / 会议邀请）和 `referenceAttachment`（云盘链接）不能当普通文件下载：工具返回 `status: unsupported`，如实告诉用户去 Outlook 打开，不要静默跳过。
+- 单附件上限默认 10 MB、硬上限 50 MB；超限返回 `status: skipped` 并说明大小，不落半成品。
+- 403 按权限/条件访问拦截处理，提示联系 IT，**不要**换 scope 重试；404 建议重新 `mail_search`；429/503 已内置退避。
+
+## 七、日志
 
 主进程把调试信息写到 `<userData>/email-auto/email.log`（超过 2 MB 滚动为 `email.log.1`）。日志只记 id 前缀、主题长度、段落数、状态码，**不记正文**。
